@@ -17,6 +17,7 @@ Environment variables:
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP and WebSocket port |
 | `ROUND_SECONDS` | `180` | Round length (set it low to test the end-of-round podium) |
+| `PUBLIC_URL` | *(from request)* | Canonical origin for link previews, e.g. `https://tankfight.example.com`. If unset, it's taken from the request (proxy headers are honored). |
 
 ## How to play
 
@@ -28,6 +29,14 @@ Environment variables:
   Triple Shot, Rapid Fire, Shield, Speed Boost, Repair and Homing Missiles.
 - **Quick Play** puts you in a public room. **Create Room** gives you a 4-letter code. Tap **INVITE** to share the link `/?room=CODE`.
 - **Bots** fill each room up to 6 tanks and step aside as humans join. A room holds up to 16 human players. Quick Play starts a new public room once one has 10 players.
+
+## Link previews, icons, installing
+
+- **Link cards:** `index.html` is a template. The server fills in Open Graph and Twitter tags with absolute URLs. Shared room links (`/?room=ABCD`) get their own "Join my TankFight battle!" title. The card image is `public/og-image.jpg` (1200×630).
+- **Installable app:** `manifest.webmanifest` sets fullscreen and landscape, and `sw.js` is a network-first service worker. On Android/Chrome, an **INSTALL APP** button on the menu triggers the browser's install prompt. On iPhone/iPad it shows Add-to-Home-Screen steps instead. Installing needs HTTPS (or `localhost`).
+- **Regenerating art:** the favicon, app icons and card image are drawn with the game's own renderer. To rebuild them, run `npm run assets`. It uses a local Chrome; set `CHROME_PATH` if Chrome isn't found, and `CARD_SEED` to try a different card scene. The art code is in `tools/assets.html`.
+
+Note: link unfurlers (iMessage, Slack, Discord...) can only fetch public URLs, so cards only appear once the game is deployed.
 
 ## How it works
 
