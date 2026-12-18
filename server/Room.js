@@ -1,0 +1,491 @@
+import {
+  TICK_RATE, DT, SNAP_EVERY, MAX_PLAYERS, MIN_TANKS, ROUND_TIME, ROUND_END_TIME,
+  RESPAWN_TIME, SPAWN_SHIELD, TANK_RADIUS, TANK_HP, SHELL_SPEED, SHELL_LIFE,
+  SHELL_DAMAGE, SHELL_RADIUS, FIRE_COOLDOWN, RAPID_COOLDOWN, TRIPLE_SPREAD,
+  MISSILE_SPEED, MISSILE_TURN, MISSILE_LIFE, MISSILE_DAMAGE, MISSILE_COOLDOWN,
+  MISSILE_SPLASH, CRATE_HP, CRATE_DROP_CHANCE, POWERUP_DURATION, POWERUP_RADIUS,
+  MAX_FIELD_POWERUPS, POWER, SPEED_MULT, REPAIR_AMOUNT, F_ALIVE, F_SHIELD, F_SPAWN,
+  COLORS, BOT_NAMES,
+} from '../shared/constants.js';
+import { generateMap } from '../shared/map.js';
+import { moveTank, solidsFor, angleDiff, pointInRect, resolveCircleRect } from '../shared/physics.js';
+import { Bot } from './Bot.js';
+
+const ROUND_SECONDS = Number(process.env.ROUND_SECONDS) || ROUND_TIME;
+
+const r2 = (v) => Math.round(v * 100) / 100;
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+export class Room {
+  constructor(code, isPublic, onEmpty) {
+    this.code = code;
+    this.isPublic = isPublic;
+    this.onEmpty = onEmpty;
+    this.players = new Map();
+    this.nextId = 1;
+    this.bullets = [];
+    this.nextBulletId = 1;
+    this.powerups = [];
+    this.nextPowerId = 1;
+    this.events = [];
+    this.tick = 0;
+    this.rosterDirty = true;
+    this.standings = null;
+    this.newRound(false);
+
+    const stepMs = 1000 / TICK_RATE;
+    this.lastTime = performance.now();
+    this.timer = setInterval(() => {
+      const now = performance.now();
+      let n = 0;
+      while (now - this.lastTime >= stepMs && n < 5) {
+        this.step();
+        this.lastTime += stepMs;
+        n++;
+      }
+      if (now - this.lastTime > stepMs * 5) this.lastTime = now; // don't spiral after a stall
+    }, stepMs / 2);
+  }
+
+  get humanCount() {
+    let n = 0;
+    for (const p of this.players.values()) if (!p.bot) n++;
+    return n;
+  }
+
+  get isFull() { return this.humanCount >= MAX_PLAYERS; }
+
+  destroy() {
+    clearInterval(this.timer);
+  }
+
+  // ---------------------------------------------------------------- players
+
+  createTank(name, color, bot) {
+    const t = {
+      id: this.nextId++,
+      name, color, bot, ws: null,
+      x: 0, y: 0, hull: 0, turret: 0, vx: 0, vy: 0,
+      hp: TANK_HP, alive: false, respawnAt: 0, spawnShieldUntil: 0,
+      power: POWER.NONE, powerUntil: 0,
+      kills: 0, deaths: 0, streak: 0,
+      cooldown: 0,
+      inputs: [], lastSeq: 0,
+      input: { mx: 0, my: 0, aim: 0, fire: false },
+    };
+    this.players.set(t.id, t);
+    this.respawn(t);
+    this.rosterDirty = true;
+    return t;
+  }
+
+  addHuman(ws, name, colorIdx) {
+    const t = this.createTank(name, COLORS[colorIdx] || COLORS[0], null);
+    t.ws = ws;
+    this.balanceBots();
+    this.send(t, {
+      t: 'welcome',
+      id: t.id,
+      room: this.code,
+      isPublic: this.isPublic,
+      map: this.map,
+      crates: this.crateAlive.map((a) => (a ? 1 : 0)),
+      roster: this.roster(),
+      state: this.state,
+      standings: this.state === 'end' ? this.standings : null,
+    });
+    return t;
+  }
+
+  removePlayer(t) {
+    this.players.delete(t.id);
+    this.bullets = this.bullets.filter((b) => b.owner !== t.id);
+    this.rosterDirty = true;
+    if (this.humanCount === 0) {
+      this.onEmpty(this);
+      return;
+    }
+    this.balanceBots();
+  }
+
+  balanceBots() {
+    const humans = this.humanCount;
+    const bots = [...this.players.values()].filter((p) => p.bot);
+    const want = humans === 0 ? 0 : Math.max(0, MIN_TANKS - humans);
+    if (bots.length < want) {
+      const used = new Set([...this.players.values()].map((p) => p.name));
+      for (let i = bots.length; i < want; i++) {
+        const free = BOT_NAMES.filter((n) => !used.has(n));
+        const name = free[Math.floor(Math.random() * free.length)] || 'Bot';
+        used.add(name);
+        const taken = new Set([...this.players.values()].map((p) => p.color));
+        const freeColors = COLORS.filter((c) => !taken.has(c));
+        const pool = freeColors.length ? freeColors : COLORS;
+        const color = pool[Math.floor(Math.random() * pool.length)];
+        this.createTank(name, color, new Bot());
+      }
+    } else if (bots.length > want) {
+      bots.sort((a, b) => a.kills - b.kills);
+      for (let i = 0; i < bots.length - want; i++) this.players.delete(bots[i].id);
+      this.rosterDirty = true;
+    }
+  }
+
+  roster() {
+    return [...this.players.values()].map((p) => [p.id, p.name, p.color, p.bot ? 1 : 0, p.kills, p.deaths]);
+  }
+
+  handleInput(t, msg) {
+    // ['i', seq, mx*100, my*100, aim*1000, fire]
+    const seq = msg[1] | 0;
+    const mx = Math.max(-100, Math.min(100, Number(msg[2]) || 0)) / 100;
+    const my = Math.max(-100, Math.min(100, Number(msg[3]) || 0)) / 100;
+    const aim = (Number(msg[4]) || 0) / 1000;
+    const fire = !!msg[5];
+    if (seq <= t.lastSeq && t.lastSeq - seq < 100000) return;
+    t.inputs.push({ seq, mx, my, aim, fire });
+    if (t.inputs.length > 12) t.inputs.splice(0, t.inputs.length - 6);
+  }
+
+  // ---------------------------------------------------------------- rounds
+
+  newRound(announce = true) {
+    const seed = (Math.random() * 2 ** 31) | 0;
+    this.map = generateMap(seed, Math.max(MIN_TANKS, this.humanCount));
+    this.crateHp = this.map.crates.map(() => CRATE_HP);
+    this.crateAlive = this.map.crates.map(() => true);
+    this.solids = solidsFor(this.map, this.crateAlive);
+    this.bullets = [];
+    this.powerups = [];
+    this.state = 'play';
+    this.standings = null;
+    this.roundEndTick = this.tick + ROUND_SECONDS * TICK_RATE;
+    this.nextPowerupTick = this.tick + 5 * TICK_RATE;
+    for (const t of this.players.values()) {
+      t.kills = 0; t.deaths = 0; t.streak = 0;
+      t.power = POWER.NONE;
+      this.respawn(t);
+    }
+    this.rosterDirty = true;
+    if (announce) {
+      this.broadcast({
+        t: 'round',
+        map: this.map,
+        crates: this.crateAlive.map(() => 1),
+      });
+    }
+  }
+
+  endRound() {
+    this.state = 'end';
+    this.nextRoundTick = this.tick + ROUND_END_TIME * TICK_RATE;
+    this.bullets = [];
+    this.standings = [...this.players.values()]
+      .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
+      .map((p) => [p.id, p.kills, p.deaths]);
+    this.broadcast({ t: 'end', standings: this.standings });
+  }
+
+  respawn(t) {
+    // Pick a spawn far from living enemies, with a bit of randomness.
+    const others = [...this.players.values()].filter((p) => p.alive && p !== t);
+    const scored = this.map.spawns.map((s) => {
+      let d = 1e9;
+      for (const o of others) d = Math.min(d, Math.hypot(o.x - s[0], o.y - s[1]));
+      return { s, d: d + Math.random() * 200 };
+    });
+    scored.sort((a, b) => b.d - a.d);
+    const s = scored[0].s;
+    t.x = s[0]; t.y = s[1];
+    t.hull = Math.atan2(this.map.h / 2 - t.y, this.map.w / 2 - t.x);
+    t.turret = t.hull;
+    t.hp = TANK_HP;
+    t.alive = true;
+    t.cooldown = 0;
+    t.spawnShieldUntil = this.tick + SPAWN_SHIELD * TICK_RATE;
+    t.inputs.length = 0;
+    this.events.push(['r', t.id]);
+  }
+
+  // ---------------------------------------------------------------- simulation
+
+  step() {
+    this.tick++;
+    if (this.state === 'end') {
+      for (const t of this.players.values()) {
+        if (t.inputs.length) { t.lastSeq = t.inputs[t.inputs.length - 1].seq; t.inputs.length = 0; }
+      }
+      if (this.tick >= this.nextRoundTick) this.newRound();
+    } else {
+      this.simulate();
+      if (this.tick >= this.roundEndTick) this.endRound();
+    }
+    if (this.tick % SNAP_EVERY === 0) this.sendSnapshots();
+  }
+
+  simulate() {
+    const tick = this.tick;
+    for (const t of this.players.values()) {
+      if (!t.alive) {
+        if (t.inputs.length) { t.lastSeq = t.inputs[t.inputs.length - 1].seq; t.inputs.length = 0; }
+        if (tick >= t.respawnAt) this.respawn(t);
+        continue;
+      }
+      if (t.power && tick >= t.powerUntil) t.power = POWER.NONE;
+      const px = t.x, py = t.y;
+      const speedMul = t.power === POWER.SPEED ? SPEED_MULT : 1;
+
+      if (t.bot) {
+        t.input = t.bot.think(this, t);
+        moveTank(t, t.input, DT, this.solids, this.map.w, this.map.h, speedMul);
+      } else {
+        // Usually one input per tick; catch up if the client got ahead.
+        const n = t.inputs.length > 3 ? 2 : 1;
+        for (let k = 0; k < n && t.inputs.length; k++) {
+          const inp = t.inputs.shift();
+          t.input = inp;
+          t.lastSeq = inp.seq;
+          moveTank(t, inp, DT, this.solids, this.map.w, this.map.h, speedMul);
+        }
+      }
+      t.turret = t.input.aim;
+      t.vx = (t.x - px) / DT;
+      t.vy = (t.y - py) / DT;
+
+      if (t.cooldown > 0) t.cooldown--;
+      if (t.input.fire && t.cooldown <= 0) this.fire(t);
+    }
+
+    this.separateTanks();
+    this.updateBullets();
+    this.updatePowerups();
+  }
+
+  separateTanks() {
+    const list = [...this.players.values()].filter((t) => t.alive);
+    const min = TANK_RADIUS * 2;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d < min && d > 0.01) {
+          const push = (min - d) / 2;
+          const nx = dx / d, ny = dy / d;
+          a.x -= nx * push; a.y -= ny * push;
+          b.x += nx * push; b.y += ny * push;
+          for (const s of this.solids) { resolveCircleRect(a, TANK_RADIUS, s); resolveCircleRect(b, TANK_RADIUS, s); }
+        }
+      }
+    }
+  }
+
+  fire(t) {
+    const missile = t.power === POWER.MISSILE;
+    const angles = t.power === POWER.TRIPLE ? [-TRIPLE_SPREAD, 0, TRIPLE_SPREAD] : [0];
+    t.cooldown = missile ? MISSILE_COOLDOWN : t.power === POWER.RAPID ? RAPID_COOLDOWN : FIRE_COOLDOWN;
+    for (const off of angles) {
+      const a = t.turret + off;
+      const speed = missile ? MISSILE_SPEED : SHELL_SPEED;
+      const b = {
+        id: this.nextBulletId++,
+        owner: t.id,
+        kind: missile ? 1 : 0,
+        x: t.x + Math.cos(a) * (TANK_RADIUS + 12),
+        y: t.y + Math.sin(a) * (TANK_RADIUS + 12),
+        angle: a,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed,
+        life: Math.round((missile ? MISSILE_LIFE : SHELL_LIFE) * TICK_RATE),
+      };
+      this.bullets.push(b);
+      this.events.push(['f', t.id, b.id, Math.round(b.x), Math.round(b.y), r3(a), b.kind]);
+    }
+  }
+
+  updateBullets() {
+    const alive = [];
+    const tanks = [...this.players.values()].filter((t) => t.alive);
+    for (const b of this.bullets) {
+      if (b.kind === 1) this.steerMissile(b, tanks);
+      let hit = null;
+      const sub = 3;
+      for (let s = 0; s < sub && !hit; s++) {
+        b.x += (b.vx * DT) / sub;
+        b.y += (b.vy * DT) / sub;
+        if (b.x < 0 || b.y < 0 || b.x > this.map.w || b.y > this.map.h) { hit = { what: 0 }; break; }
+        for (const w of this.map.walls) {
+          if (pointInRect(b.x, b.y, w, SHELL_RADIUS)) { hit = { what: 0 }; break; }
+        }
+        if (hit) break;
+        for (let i = 0; i < this.map.crates.length; i++) {
+          if (this.crateAlive[i] && pointInRect(b.x, b.y, this.map.crates[i], SHELL_RADIUS)) { hit = { what: 2, crate: i }; break; }
+        }
+        if (hit) break;
+        for (const t of tanks) {
+          if (t.id === b.owner || !t.alive) continue;
+          const dx = t.x - b.x, dy = t.y - b.y;
+          if (dx * dx + dy * dy < (TANK_RADIUS + SHELL_RADIUS) ** 2) { hit = { what: 1, tank: t }; break; }
+        }
+      }
+      if (!hit && --b.life <= 0) hit = { what: 3 };
+      if (!hit) { alive.push(b); continue; }
+
+      const shooter = this.players.get(b.owner);
+      this.events.push(['h', b.id, Math.round(b.x), Math.round(b.y), hit.what, b.kind]);
+      if (b.kind === 1) {
+        // Missiles explode with splash damage.
+        for (const t of tanks) {
+          if (!t.alive || t.id === b.owner) continue;
+          const d = Math.hypot(t.x - b.x, t.y - b.y);
+          if (d < MISSILE_SPLASH + TANK_RADIUS) {
+            const fall = t === hit.tank ? 1 : Math.max(0.3, 1 - d / (MISSILE_SPLASH + TANK_RADIUS));
+            this.damage(t, Math.round(MISSILE_DAMAGE * fall), shooter);
+          }
+        }
+        for (let i = 0; i < this.map.crates.length; i++) {
+          if (!this.crateAlive[i]) continue;
+          const c = this.map.crates[i];
+          if (Math.hypot(c[0] + c[2] / 2 - b.x, c[1] + c[3] / 2 - b.y) < MISSILE_SPLASH + 30) this.damageCrate(i, MISSILE_DAMAGE);
+        }
+      } else if (hit.what === 1) {
+        this.damage(hit.tank, SHELL_DAMAGE, shooter);
+      } else if (hit.what === 2) {
+        this.damageCrate(hit.crate, SHELL_DAMAGE);
+      }
+    }
+    this.bullets = alive;
+  }
+
+  steerMissile(b, tanks) {
+    let best = null, bestD = 950;
+    for (const t of tanks) {
+      if (t.id === b.owner || !t.alive) continue;
+      const d = Math.hypot(t.x - b.x, t.y - b.y);
+      const off = Math.abs(angleDiff(Math.atan2(t.y - b.y, t.x - b.x), b.angle));
+      if (off < 1.9 && d < bestD) { best = t; bestD = d; }
+    }
+    if (best) {
+      const want = Math.atan2(best.y - b.y, best.x - b.x);
+      const d = angleDiff(want, b.angle);
+      const m = MISSILE_TURN * DT;
+      b.angle += Math.max(-m, Math.min(m, d));
+      b.vx = Math.cos(b.angle) * MISSILE_SPEED;
+      b.vy = Math.sin(b.angle) * MISSILE_SPEED;
+    }
+  }
+
+  damage(t, amount, attacker) {
+    if (!t.alive) return;
+    if (this.tick < t.spawnShieldUntil) { this.events.push(['d', t.id, 0]); return; }
+    if (t.power === POWER.SHIELD) { this.events.push(['d', t.id, 0]); return; }
+    t.hp -= amount;
+    this.events.push(['d', t.id, amount, attacker ? attacker.id : 0]);
+    if (t.hp <= 0) this.kill(t, attacker);
+  }
+
+  kill(victim, killer) {
+    victim.alive = false;
+    victim.hp = 0;
+    victim.deaths++;
+    victim.streak = 0;
+    victim.power = POWER.NONE;
+    victim.respawnAt = this.tick + RESPAWN_TIME * TICK_RATE;
+    let streak = 0;
+    if (killer && killer !== victim && this.players.has(killer.id)) {
+      killer.kills++;
+      killer.streak++;
+      streak = killer.streak;
+    }
+    this.events.push(['k', killer ? killer.id : 0, victim.id, Math.round(victim.x), Math.round(victim.y), streak]);
+    this.rosterDirty = true;
+  }
+
+  damageCrate(i, amount) {
+    if (!this.crateAlive[i]) return;
+    this.crateHp[i] -= amount;
+    if (this.crateHp[i] > 0) return;
+    this.crateAlive[i] = false;
+    this.solids = solidsFor(this.map, this.crateAlive);
+    this.events.push(['c', i]);
+    if (Math.random() < CRATE_DROP_CHANCE && this.powerups.length < MAX_FIELD_POWERUPS + 3) {
+      const c = this.map.crates[i];
+      this.spawnPowerup(c[0] + c[2] / 2, c[1] + c[3] / 2);
+    }
+  }
+
+  spawnPowerup(x, y) {
+    const types = [POWER.TRIPLE, POWER.RAPID, POWER.SHIELD, POWER.SPEED, POWER.REPAIR, POWER.MISSILE];
+    const type = types[Math.floor(Math.random() * types.length)];
+    this.powerups.push({ id: this.nextPowerId++, type, x: Math.round(x), y: Math.round(y) });
+  }
+
+  updatePowerups() {
+    if (this.tick >= this.nextPowerupTick) {
+      this.nextPowerupTick = this.tick + (6 + Math.random() * 6) * TICK_RATE;
+      if (this.powerups.length < MAX_FIELD_POWERUPS) {
+        for (let tries = 0; tries < 30; tries++) {
+          const x = 80 + Math.random() * (this.map.w - 160);
+          const y = 80 + Math.random() * (this.map.h - 160);
+          if (this.solids.some((s) => pointInRect(x, y, s, 40))) continue;
+          this.spawnPowerup(x, y);
+          break;
+        }
+      }
+    }
+    const reach = (TANK_RADIUS + POWERUP_RADIUS) ** 2;
+    this.powerups = this.powerups.filter((p) => {
+      for (const t of this.players.values()) {
+        if (!t.alive) continue;
+        if ((t.x - p.x) ** 2 + (t.y - p.y) ** 2 < reach) {
+          if (p.type === POWER.REPAIR) {
+            t.hp = Math.min(TANK_HP, t.hp + REPAIR_AMOUNT);
+          } else {
+            t.power = p.type;
+            t.powerUntil = this.tick + POWERUP_DURATION * TICK_RATE;
+          }
+          this.events.push(['p', t.id, p.type, p.id]);
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  // ---------------------------------------------------------------- network
+
+  send(t, obj) {
+    if (t.ws && t.ws.readyState === 1) t.ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj));
+  }
+
+  broadcast(obj) {
+    const s = JSON.stringify(obj);
+    for (const t of this.players.values()) this.send(t, s);
+  }
+
+  sendSnapshots() {
+    if (this.rosterDirty) {
+      this.rosterDirty = false;
+      this.broadcast({ t: 'roster', roster: this.roster() });
+    }
+    const tk = [];
+    for (const t of this.players.values()) {
+      let flags = 0;
+      if (t.alive) flags |= F_ALIVE;
+      if (t.power === POWER.SHIELD) flags |= F_SHIELD;
+      if (this.tick < t.spawnShieldUntil) flags |= F_SPAWN;
+      tk.push([t.id, Math.round(t.x), Math.round(t.y), Math.round(t.hull * 100), Math.round(t.turret * 100), Math.max(0, t.hp), flags, t.power]);
+    }
+    const ms = this.bullets.filter((b) => b.kind === 1).map((b) => [b.id, Math.round(b.x), Math.round(b.y), Math.round(b.angle * 100)]);
+    const pu = this.powerups.map((p) => [p.id, p.type, p.x, p.y]);
+    const rt = this.state === 'play' ? Math.max(0, Math.round(((this.roundEndTick - this.tick) / TICK_RATE) * 10) / 10) : 0;
+    const common = JSON.stringify({ t: 's', ts: Date.now(), st: this.state === 'play' ? 0 : 1, rt, tk, ms, pu, ev: this.events }).slice(1);
+    this.events = [];
+    for (const t of this.players.values()) {
+      if (!t.ws) continue;
+      const powerLeft = t.power ? Math.max(0, Math.round((t.powerUntil - this.tick) / TICK_RATE * 10) / 10) : 0;
+      const a = [t.lastSeq, r2(t.x), r2(t.y), r3(t.hull), powerLeft, t.alive ? 0 : Math.max(0, Math.ceil((t.respawnAt - this.tick) / TICK_RATE))];
+      this.send(t, '{"a":' + JSON.stringify(a) + ',' + common);
+    }
+  }
+}

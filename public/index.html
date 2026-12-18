@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1b2414" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>TankFight</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="menu">
+    <div class="menu-inner">
+      <div class="brand">
+        <h1><span>TANK</span>FIGHT</h1>
+        <p class="tag">Multiplayer arena warfare. No signup. Just boom.</p>
+        <canvas id="preview" width="240" height="160"></canvas>
+      </div>
+      <div class="panel">
+        <label for="name">Call sign</label>
+        <input id="name" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Your name" />
+        <label>Paint job</label>
+        <div id="colors"></div>
+        <button id="quick" class="btn primary">QUICK PLAY</button>
+        <div class="row">
+          <button id="create" class="btn">CREATE ROOM</button>
+          <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" />
+          <button id="join" class="btn">JOIN</button>
+        </div>
+        <div id="error"></div>
+        <p class="help">Left thumb: drive &middot; Right thumb: aim &amp; fire<br><span class="desk">Desktop: WASD + mouse</span></p>
+      </div>
+    </div>
+  </div>
+
+  <div id="topbar" class="hidden">
+    <button id="leave" class="pill" aria-label="Leave">&#x2715;</button>
+    <button id="invite" class="pill">ROOM <b id="roomcode">----</b> &middot; INVITE</button>
+    <button id="mute" class="pill" aria-label="Sound">&#x1F50A;</button>
+  </div>
+
+  <div id="connecting" class="hidden"><div class="spinner"></div><p>Rolling out...</p></div>
+
+  <div id="rotate">
+    <div class="phone"></div>
+    <p>Rotate your phone to landscape</p>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

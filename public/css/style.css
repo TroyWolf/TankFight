@@ -1,0 +1,138 @@
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #1b2414;
+  color: #f4f1e6;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+.hidden { display: none !important; }
+
+/* ---------------- Menu ---------------- */
+#menu {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background:
+    radial-gradient(ellipse at 20% 30%, rgba(120, 140, 60, .35), transparent 60%),
+    radial-gradient(ellipse at 80% 70%, rgba(80, 60, 30, .45), transparent 55%),
+    repeating-linear-gradient(45deg, rgba(0,0,0,.05) 0 12px, transparent 12px 24px),
+    linear-gradient(160deg, #2c3a1c, #141b0e);
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  z-index: 10;
+}
+.menu-inner { display: flex; gap: 28px; align-items: center; justify-content: center; flex-wrap: wrap; max-width: 900px; width: 100%; }
+.brand { text-align: center; flex: 1 1 260px; }
+.brand h1 {
+  font-family: 'Black Ops One', Impact, 'Arial Black', sans-serif;
+  font-weight: 400;
+  font-size: clamp(42px, 9vw, 84px);
+  line-height: .95;
+  letter-spacing: 2px;
+  color: #f7d046;
+  text-shadow: 0 4px 0 #6b4f0c, 0 8px 18px rgba(0,0,0,.6);
+}
+.brand h1 span { display: block; color: #f4f1e6; text-shadow: 0 4px 0 #3c4a26, 0 8px 18px rgba(0,0,0,.6); }
+.tag { opacity: .75; margin-top: 8px; font-size: 14px; }
+#preview { width: 240px; height: 160px; margin-top: 8px; }
+
+.panel {
+  flex: 1 1 300px; max-width: 380px;
+  background: rgba(10, 14, 6, .6);
+  border: 2px solid rgba(247, 208, 70, .25);
+  border-radius: 18px;
+  padding: 18px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.5);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.panel label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: .7; }
+input {
+  font: inherit; font-size: 18px; font-weight: 700;
+  padding: 10px 14px; border-radius: 12px;
+  border: 2px solid #3d4a2a; background: #0e1309; color: #fff;
+  outline: none; width: 100%;
+  user-select: text; -webkit-user-select: text;
+}
+input:focus { border-color: #f7d046; }
+#colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 4px; }
+.swatch {
+  aspect-ratio: 1; border-radius: 10px; border: 3px solid transparent; cursor: pointer;
+  box-shadow: inset 0 -6px 0 rgba(0,0,0,.25), 0 2px 4px rgba(0,0,0,.4);
+}
+.swatch.sel { border-color: #fff; transform: scale(1.08); }
+
+.btn {
+  font-family: 'Black Ops One', Impact, sans-serif;
+  font-size: 17px; letter-spacing: 1px;
+  padding: 12px 14px; border-radius: 12px; border: none; cursor: pointer;
+  background: #4a5a30; color: #f4f1e6;
+  box-shadow: 0 4px 0 #26301a;
+  transition: transform .08s;
+}
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #26301a; }
+.btn.primary { background: linear-gradient(#ffd84d, #f0b400); color: #3a2a00; font-size: 24px; padding: 14px; box-shadow: 0 5px 0 #8a6500; }
+.row { display: flex; gap: 8px; }
+.row .btn { flex: 1; white-space: nowrap; font-size: 14px; }
+#code { width: 86px; flex: 0 0 86px; text-transform: uppercase; text-align: center; letter-spacing: 2px; }
+#error { color: #ff8a80; font-weight: 700; min-height: 1em; font-size: 14px; }
+.help { font-size: 12px; opacity: .6; text-align: center; }
+
+/* ---------------- In-game top bar ---------------- */
+#topbar {
+  position: fixed; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 6px; z-index: 5;
+}
+.pill {
+  font: 700 12px system-ui, sans-serif; letter-spacing: 1px;
+  color: #fff; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.2);
+  border-radius: 999px; padding: 6px 12px; cursor: pointer; backdrop-filter: blur(4px);
+}
+.pill b { color: #f7d046; }
+
+#connecting { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(10,14,6,.85); z-index: 20; font-family: 'Black Ops One', Impact, sans-serif; font-size: 20px; }
+.spinner { width: 48px; height: 48px; border-radius: 50%; border: 5px solid rgba(255,255,255,.15); border-top-color: #f7d046; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#toast {
+  position: fixed; bottom: 18%; left: 50%; transform: translateX(-50%) translateY(20px);
+  background: rgba(0,0,0,.8); padding: 10px 18px; border-radius: 12px; font-weight: 700;
+  opacity: 0; transition: all .25s; pointer-events: none; z-index: 30;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ---------------- Rotate overlay (touch devices in portrait, only in game) ---------------- */
+#rotate { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  body.playing #rotate {
+    display: flex; position: fixed; inset: 0; z-index: 50;
+    flex-direction: column; align-items: center; justify-content: center; gap: 24px;
+    background: #141b0e; font-family: 'Black Ops One', Impact, sans-serif; font-size: 20px; text-align: center; padding: 20px;
+  }
+}
+.phone {
+  width: 60px; height: 100px; border: 5px solid #f7d046; border-radius: 12px;
+  animation: rot 2s ease-in-out infinite;
+}
+@keyframes rot { 0%, 20% { transform: rotate(0); } 50%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+
+@media (max-height: 480px) {
+  .brand h1 { font-size: 46px; }
+  #preview { height: 90px; width: 135px; }
+  .tag { display: none; }
+  .panel { padding: 12px; gap: 6px; }
+  .btn.primary { font-size: 20px; padding: 10px; }
+  input { padding: 7px 12px; font-size: 16px; }
+  #colors { grid-template-columns: repeat(12, 1fr); gap: 5px; }
+  .help { display: none; }
+}
+@media (pointer: coarse) { .desk { display: none; } }
