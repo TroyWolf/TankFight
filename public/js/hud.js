@@ -354,6 +354,6 @@ export class Hud {
     }
     const left = Math.max(0, Math.ceil((game.endAt - now) / 1000));
     ctx.font = `${Math.round(16 * s)}px ${FONT}`;
-    outlined(ctx, `Next battle in ${left}`, W / 2, H * 0.95, '#cfe8a0', 'rgba(0,0,0,0.8)', 3);
+    outlined(ctx, `${game.isPublic ? 'Next battle' : 'Back to lobby'} in ${left}`, W / 2, H * 0.95, '#cfe8a0', 'rgba(0,0,0,0.8)', 3);
   }
 }

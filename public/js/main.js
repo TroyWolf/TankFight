@@ -1,4 +1,4 @@
-import { COLORS } from '/shared/constants.js';
+import { COLORS, MAX_PLAYERS } from '/shared/constants.js';
 import { Renderer, drawTank } from './renderer.js';
 import { Particles } from './particles.js';
 import { Input } from './input.js';
@@ -80,6 +80,9 @@ async function enterFullscreen() {
 }
 
 // ---------------------------------------------------------------- join flow
+let session = null; // { myId, room, isPublic }
+let lobby = null;   // { state, host, fillBots, roster }
+
 async function join(opts) {
   showError('');
   sound.unlock();
@@ -101,41 +104,117 @@ async function join(opts) {
     showError(m.msg);
     net.close();
   });
+  net.on('close', () => {
+    if (!session) return;
+    leave();
+    showError('Disconnected from server');
+  });
   net.on('welcome', (m) => {
     $('connecting').classList.add('hidden');
     $('menu').classList.add('hidden');
-    $('topbar').classList.remove('hidden');
-    document.body.classList.add('playing');
-    $('roomcode').textContent = m.room;
+    session = { myId: m.id, room: m.room, isPublic: m.isPublic };
+    lobby = { state: m.state, host: m.host, fillBots: m.fillBots, roster: m.roster };
     const url = new URL(location.href);
     url.search = `?room=${m.room}`;
     history.replaceState(null, '', url);
-    game = new Game({ renderer, input, particles, sound, hud });
-    game.start(net, m);
-    window.tf = game; // handy for debugging in the console
-    net.on('close', () => {
-      if (!game) return;
-      leave();
-      showError('Disconnected from server');
-    });
-    if (opts.create) setTimeout(() => toast(`Room ${m.room} created. Tap INVITE to share!`), 600);
+    if (m.state === 'lobby') showLobby();
+    else enterGame(m);
   });
+  net.on('lobby', (m) => {
+    lobby = m;
+    if (m.state === 'lobby') {
+      if (game) exitGame();
+      showLobby();
+    }
+  });
+  listenForRound();
   net.send({ t: 'join', name, color: colorIdx, ...opts });
 }
 
-function leave() {
+// While in the lobby, the server's 'round' broadcast means the host started.
+// Game.start replaces this handler with its own once the game is running.
+function listenForRound() {
+  net.on('round', (m) => {
+    if (game || !session) return;
+    enterGame({
+      id: session.myId, room: session.room, isPublic: session.isPublic,
+      map: m.map, crates: m.crates, roster: lobby?.roster || [], state: 'play',
+    });
+  });
+}
+
+function enterGame(w) {
+  $('lobby').classList.add('hidden');
+  $('topbar').classList.remove('hidden');
+  document.body.classList.add('playing');
+  $('roomcode').textContent = w.room;
+  game = new Game({ renderer, input, particles, sound, hud });
+  game.start(net, w);
+  window.tf = game; // handy for debugging in the console
+}
+
+function exitGame() {
   if (game) game.stop();
   game = null;
-  if (net) net.close();
-  net = null;
-  $('menu').classList.remove('hidden');
   $('topbar').classList.add('hidden');
   document.body.classList.remove('playing');
-  history.replaceState(null, '', location.pathname);
-  requestAnimationFrame(drawPreview);
   // clear the game canvas
   renderer.ctx.setTransform(1, 0, 0, 1, 0, 0);
   renderer.ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (net) listenForRound();
+}
+
+function showLobby() {
+  $('lobby').classList.remove('hidden');
+  renderLobby();
+}
+
+function renderLobby() {
+  if (!session || !lobby) return;
+  const isHost = lobby.host === session.myId;
+  $('lobbycode').textContent = session.room;
+  const humans = lobby.roster.filter((p) => !p[3]);
+  $('lobbycount').textContent = `${humans.length} / ${MAX_PLAYERS}`;
+  const list = $('lobbyplayers');
+  list.replaceChildren(...humans.map(([id, name, color]) => {
+    const li = document.createElement('li');
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = color;
+    const nm = document.createElement('span');
+    nm.textContent = name;
+    li.append(dot, nm);
+    if (id === session.myId) {
+      const you = document.createElement('span');
+      you.className = 'you';
+      you.textContent = '(you)';
+      li.append(you);
+    }
+    if (id === lobby.host) {
+      const crown = document.createElement('span');
+      crown.className = 'crown';
+      crown.textContent = '\u2605 HOST';
+      li.append(crown);
+    }
+    return li;
+  }));
+  const bots = $('lobbybots');
+  bots.checked = !!lobby.fillBots;
+  bots.disabled = !isHost;
+  $('lobbystart').classList.toggle('hidden', !isHost);
+  $('lobbywait').classList.toggle('hidden', isHost);
+}
+
+function leave() {
+  exitGame();
+  session = null;
+  lobby = null;
+  if (net) net.close();
+  net = null;
+  $('lobby').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+  history.replaceState(null, '', location.pathname);
+  requestAnimationFrame(drawPreview);
 }
 
 $('quick').onclick = () => join({});
@@ -154,8 +233,7 @@ $('mute').onclick = () => {
   $('mute').innerHTML = sound.muted ? '&#x1F507;' : '&#x1F50A;';
 };
 $('mute').innerHTML = sound.muted ? '&#x1F507;' : '&#x1F50A;';
-$('invite').onclick = async () => {
-  const code = $('roomcode').textContent;
+async function shareInvite(code) {
   const url = `${location.origin}/?room=${code}`;
   try {
     if (navigator.share) {
@@ -169,7 +247,12 @@ $('invite').onclick = async () => {
   } catch {
     toast(url);
   }
-};
+}
+$('invite').onclick = () => shareInvite($('roomcode').textContent);
+$('lobbyinvite').onclick = () => shareInvite(session?.room);
+$('lobbystart').onclick = () => net?.send({ t: 'start' });
+$('lobbybots').onchange = (e) => net?.send({ t: 'bots', on: e.target.checked });
+$('lobbyleave').onclick = () => leave();
 
 // Keep audio alive after the first gesture (iOS)
 window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });

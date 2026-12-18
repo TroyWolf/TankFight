@@ -22,6 +22,7 @@ export class Game {
     this.net = net;
     this.myId = welcome.id;
     this.roomCode = welcome.room;
+    this.isPublic = welcome.isPublic !== false;
     this.roster = new Map();
     this.setRoster(welcome.roster);
     this.buffer = new SnapshotBuffer();
