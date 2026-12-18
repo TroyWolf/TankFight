@@ -31,7 +31,11 @@ export class Room {
     this.tick = 0;
     this.rosterDirty = true;
     this.standings = null;
+    this.hostId = null;
+    this.fillBots = true;
+    this.lobbyDirty = true;
     this.newRound(false);
+    if (!isPublic) this.state = 'lobby';
 
     const stepMs = 1000 / TICK_RATE;
     this.lastTime = performance.now();
@@ -82,12 +86,16 @@ export class Room {
   addHuman(ws, name, colorIdx) {
     const t = this.createTank(name, COLORS[colorIdx] || COLORS[0], null);
     t.ws = ws;
+    if (this.hostId === null || !this.players.has(this.hostId)) this.hostId = t.id;
+    this.lobbyDirty = true;
     this.balanceBots();
     this.send(t, {
       t: 'welcome',
       id: t.id,
       room: this.code,
       isPublic: this.isPublic,
+      host: this.hostId,
+      fillBots: this.fillBots,
       map: this.map,
       crates: this.crateAlive.map((a) => (a ? 1 : 0)),
       roster: this.roster(),
@@ -105,13 +113,42 @@ export class Room {
       this.onEmpty(this);
       return;
     }
+    if (t.id === this.hostId) {
+      let next = null;
+      for (const p of this.players.values()) if (!p.bot && (!next || p.id < next.id)) next = p;
+      this.hostId = next ? next.id : null;
+    }
+    this.lobbyDirty = true;
     this.balanceBots();
+  }
+
+  startGame(t) {
+    if (t.id !== this.hostId || this.state !== 'lobby') return;
+    this.newRound(true);
+    this.balanceBots();
+    this.lobbyDirty = true;
+  }
+
+  setFillBots(t, on) {
+    if (t.id !== this.hostId || this.state !== 'lobby') return;
+    this.fillBots = on;
+    this.lobbyDirty = true;
+  }
+
+  returnToLobby() {
+    this.state = 'lobby';
+    this.standings = null;
+    this.bullets = [];
+    this.powerups = [];
+    this.balanceBots();
+    this.lobbyDirty = true;
   }
 
   balanceBots() {
     const humans = this.humanCount;
     const bots = [...this.players.values()].filter((p) => p.bot);
-    const want = humans === 0 ? 0 : Math.max(0, MIN_TANKS - humans);
+    const noBots = humans === 0 || this.state === 'lobby' || (!this.isPublic && !this.fillBots);
+    const want = noBots ? 0 : Math.max(0, MIN_TANKS - humans);
     if (bots.length < want) {
       const used = new Set([...this.players.values()].map((p) => p.name));
       for (let i = bots.length; i < want; i++) {
@@ -211,11 +248,14 @@ export class Room {
 
   step() {
     this.tick++;
-    if (this.state === 'end') {
+    if (this.state === 'end' || this.state === 'lobby') {
       for (const t of this.players.values()) {
         if (t.inputs.length) { t.lastSeq = t.inputs[t.inputs.length - 1].seq; t.inputs.length = 0; }
       }
-      if (this.tick >= this.nextRoundTick) this.newRound();
+      if (this.state === 'end' && this.tick >= this.nextRoundTick) {
+        if (this.isPublic) this.newRound();
+        else this.returnToLobby();
+      }
     } else {
       this.simulate();
       if (this.tick >= this.roundEndTick) this.endRound();
@@ -468,6 +508,13 @@ export class Room {
       this.rosterDirty = false;
       this.broadcast({ t: 'roster', roster: this.roster() });
     }
+    if (this.lobbyDirty) {
+      this.lobbyDirty = false;
+      if (!this.isPublic) {
+        this.broadcast({ t: 'lobby', state: this.state, host: this.hostId, fillBots: this.fillBots, roster: this.roster() });
+      }
+    }
+    if (this.state === 'lobby') { this.events = []; return; }
     const tk = [];
     for (const t of this.players.values()) {
       let flags = 0;

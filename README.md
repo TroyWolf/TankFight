@@ -27,8 +27,9 @@ Environment variables:
 - Rounds are 3-minute free-for-all deathmatches. When the timer runs out, the podium shows the top three. Each new round gets a new map and a new theme (desert, grassland or snow).
 - Shoot **crates** to break them. They often drop power-ups:
   Triple Shot, Rapid Fire, Shield, Speed Boost, Repair and Homing Missiles.
-- **Quick Play** puts you in a public room. **Create Room** gives you a 4-letter code. Tap **INVITE** to share the link `/?room=CODE`.
-- **Bots** fill each room up to 6 tanks and step aside as humans join. A room holds up to 16 human players. Quick Play starts a new public room once one has 10 players.
+- **Quick Play** puts you straight into a battle in a public room.
+- **Create Room** opens a lobby with a 4-letter code. Tap **INVITE FRIENDS** to share the link `/?room=CODE`. The players who join are listed as they arrive. The host (★) chooses whether bots fill the empty slots and presses **START BATTLE** when ready. If the host leaves, the next player becomes host. After each round's podium, everyone goes back to the lobby. A friend who opens the link mid-round joins the battle in progress.
+- **Bots** fill each room up to 6 tanks (in created rooms, only if the host leaves bots on) and step aside as humans join. A room holds up to 16 human players. Quick Play starts a new public room once one has 10 players.
 
 ## Link previews, icons, installing
 

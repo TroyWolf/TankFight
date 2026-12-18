@@ -66,6 +66,22 @@
     </div>
   </div>
 
+  <div id="lobby" class="hidden">
+    <div class="panel lobby-panel">
+      <div class="lobby-head">
+        <span class="lobby-label">ROOM</span>
+        <span id="lobbycode">----</span>
+      </div>
+      <button id="lobbyinvite" class="btn">&#x1F4E8; INVITE FRIENDS</button>
+      <label>Players <span id="lobbycount"></span></label>
+      <ul id="lobbyplayers"></ul>
+      <label class="check"><input type="checkbox" id="lobbybots" checked /> Fill empty slots with bots</label>
+      <button id="lobbystart" class="btn primary">START BATTLE</button>
+      <p id="lobbywait" class="lobby-wait">Waiting for the host to start&hellip;</p>
+      <button id="lobbyleave" class="btn">LEAVE</button>
+    </div>
+  </div>
+
   <button id="install" class="pill install hidden">&#x1F4F2; INSTALL APP</button>
 
   <div id="iosinstall" class="hidden">

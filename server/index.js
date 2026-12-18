@@ -106,6 +106,10 @@ wss.on('connection', (ws) => {
         room = quickPlayRoom();
       }
       player = room.addHuman(ws, cleanName(msg.name), color);
+    } else if (msg.t === 'start' && player) {
+      room.startGame(player);
+    } else if (msg.t === 'bots' && player) {
+      room.setFillBots(player, !!msg.on);
     } else if (msg.t === 'ping') {
       ws.send(JSON.stringify({ t: 'pong', c: msg.c }));
     }
