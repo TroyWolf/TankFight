@@ -1,6 +1,7 @@
 import express from 'express';
 import http from 'node:http';
 import os from 'node:os';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -11,7 +12,30 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 
 const app = express();
-app.use(express.static(path.join(__dirname, '../public')));
+app.set('trust proxy', true); // honor X-Forwarded-Proto/Host behind Render, Fly, nginx...
+
+// index.html is a template so link previews get absolute URLs, and shared
+// room links get their own title.
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+const indexTemplate = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+app.get(['/', '/index.html'], (req, res) => {
+  const origin = PUBLIC_URL || `${req.protocol}://${req.host}`;
+  const room = String(req.query.room || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  const title = room ? `Join my TankFight battle! (Room ${room})` : 'TankFight: Multiplayer Tank Battles';
+  const desc = room
+    ? `You've been challenged! Tap to roll into room ${room}. Free multiplayer tank battles in your browser. No signup, no download.`
+    : 'Free multiplayer tank battles in your browser. No signup, no download, made for phones. Up to 16 players per arena.';
+  const url = origin + '/' + (room ? `?room=${room}` : '');
+  const html = indexTemplate
+    .replaceAll('%TITLE%', esc(title))
+    .replaceAll('%DESC%', esc(desc))
+    .replaceAll('%URL%', esc(url))
+    .replaceAll('%ORIGIN%', esc(origin));
+  res.set('Cache-Control', 'no-cache').type('html').send(html);
+});
+app.get('/sw.js', (_req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); });
+app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 app.use('/shared', express.static(path.join(__dirname, '../shared')));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
 

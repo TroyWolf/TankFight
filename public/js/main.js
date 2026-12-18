@@ -179,3 +179,39 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 
 // Make sure the display font is ready for canvas text
 document.fonts?.load("20px 'Black Ops One'").catch(() => {});
+
+// ---------------------------------------------------------------- install as an app
+const isStandalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installPrompt = null;
+const installBtn = $('install');
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  // Chrome/Edge/Samsung: keep the prompt and offer it from our own button
+  e.preventDefault();
+  installPrompt = e;
+  installBtn.classList.remove('hidden');
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  installBtn.classList.add('hidden');
+  toast('Installed! Launch TankFight from your home screen.');
+});
+// iOS has no install prompt: show instructions instead
+if (isIOS && !isStandalone) installBtn.classList.remove('hidden');
+
+installBtn.onclick = async () => {
+  if (installPrompt) {
+    installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    installPrompt = null;
+    if (outcome === 'accepted') installBtn.classList.add('hidden');
+  } else if (isIOS) {
+    $('iosinstall').classList.remove('hidden');
+  }
+};
+$('iosclose').onclick = () => $('iosinstall').classList.add('hidden');
+$('iosinstall').onclick = (e) => { if (e.target.id === 'iosinstall') $('iosinstall').classList.add('hidden'); };

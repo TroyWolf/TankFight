@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<!-- Asset generator: renders icons and the social card with the game's own
+     drawing code. Driven by tools/make-assets.mjs; not shipped with the game. -->
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&display=swap" rel="stylesheet" />
+  <style>html, body { margin: 0; background: #000; overflow: hidden; } canvas { display: block; }</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script type="module">
+import { Renderer, drawTank } from '/js/renderer.js';
+import { Particles, SPRITES } from '/js/particles.js';
+import { generateMap } from '/shared/map.js';
+import { pointInRect } from '/shared/physics.js';
+
+const BRAND = '#f7d046';
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** App icon: yellow tank firing, on an olive badge. */
+function icon(size, { maskable = false, tiny = false } = {}) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const S = size;
+
+  ctx.save();
+  if (!maskable) { roundRect(ctx, 0, 0, S, S, S * 0.22); ctx.clip(); }
+  const bg = ctx.createRadialGradient(S * 0.45, S * 0.4, 0, S * 0.5, S * 0.5, S * 0.75);
+  bg.addColorStop(0, '#5b7433');
+  bg.addColorStop(1, '#18200f');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, S, S);
+  if (!tiny) {
+    // subtle diagonal camo stripes
+    ctx.globalAlpha = 0.07;
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = S * 0.06;
+    for (let d = -S; d < S * 2; d += S * 0.16) { ctx.beginPath(); ctx.moveTo(d, 0); ctx.lineTo(d - S, S); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+
+  // Tank, angled up-right, with muzzle flash
+  const fill = tiny ? 0.98 : maskable ? 0.6 : 0.8;   // fraction of the icon the tank spans
+  const k = (S * fill) / 86;
+  const a = -Math.PI / 4;
+  ctx.translate(S / 2 - S * 0.04, S / 2 + S * 0.04);
+  ctx.scale(k, k);
+  // glow behind the tank
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = tiny ? 0 : 0.35;
+  ctx.drawImage(SPRITES.glow, -60, -60, 120, 120);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  drawTank(ctx, -6, 6, { hull: a, turret: a, color: BRAND, tread: 0 });
+  // muzzle flash at the barrel tip (barrel ends ~39 units from the center)
+  const tipX = -6 + Math.cos(a) * 42, tipY = 6 + Math.sin(a) * 42;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(SPRITES.glow, tipX - 16, tipY - 16, 32, 32);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+  return c.toDataURL('image/png');
+}
+
+/** 1200x630 social card: a real game scene with the title on top. */
+async function card(seed) {
+  const canvas = document.getElementById('game');
+  const r = new Renderer(canvas);
+  const p = new Particles();
+  const map = generateMap(seed, 6);
+  map.theme = 'desert';
+  r.setMap(map);
+  const W = r.w, H = r.h;
+  r.scale = 1.25;
+
+  // Camera a bit right of the center feature, so the title has room on the left
+  const cx = map.w / 2 - 120, cy = map.h / 2;
+  r.follow(cx, cy, 1, true);
+  const solids = [...map.walls, ...map.crates];
+  const free = (x, y) => !solids.some((s) => pointInRect(x, y, s, 40));
+  const near = (x, y) => {
+    for (let i = 0; i < 200; i++) {
+      const nx = x + (Math.random() - 0.5) * 80 * (1 + i / 20), ny = y + (Math.random() - 0.5) * 80 * (1 + i / 20);
+      if (free(nx, ny)) return [nx, ny];
+    }
+    return [x, y];
+  };
+  const view = (fx, fy) => [cx - W / r.scale / 2 + fx * W / r.scale, cy - H / r.scale / 2 + fy * H / r.scale];
+
+  const specs = [
+    { at: [0.66, 0.34], color: '#e53935', name: 'Sgt. Rusty', aimAt: 1, hp: 70 },
+    { at: [0.9, 0.6], color: '#1e88e5', name: 'Maj. Mayhem', aimAt: 0, hp: 40 },
+    { at: [0.86, 0.16], color: '#43a047', name: 'Pvt. Pickles', aimAt: 1, hp: 100 },
+    { at: [0.68, 0.8], color: '#fb8c00', name: 'Cpt. Boom', aimAt: 0, hp: 85 },
+  ];
+  const tanks = specs.map((s, i) => {
+    const [x, y] = near(...view(...s.at));
+    return { id: i + 1, x, y, color: s.color, name: s.name, hp: s.hp, flags: 1, power: 0, fx: { tread: i * 3, recoil: 0, flash: 0 }, aimAt: s.aimAt };
+  });
+  for (const t of tanks) {
+    const o = tanks[t.aimAt === t.id - 1 ? (t.id % tanks.length) : t.aimAt];
+    t.turret = Math.atan2(o.y - t.y, o.x - t.x);
+    t.hull = t.turret + (Math.random() - 0.5) * 1.2;
+    // tread marks trailing behind
+    for (let d = 10; d < 260; d += 7) r.stampTrack(t.x - Math.cos(t.hull) * d, t.y - Math.sin(t.hull) * d, t.hull);
+  }
+  // A shield on one tank, and a fresh wreck
+  tanks[2].flags |= 2;
+  const [wx, wy] = near(...view(0.86, 0.86));
+  tanks.push({ id: 9, x: wx, y: wy, hull: 0.4, turret: 1.2, color: '#8e24aa', name: '', hp: 0, flags: 0, power: 0, fx: {} });
+  r.scorch(wx, wy, 70);
+
+  // Shots in flight and an explosion
+  const bullets = [];
+  for (const t of tanks.slice(0, 3)) {
+    const d = 120 + Math.random() * 80;
+    bullets.push({ x: t.x + Math.cos(t.turret) * d, y: t.y + Math.sin(t.turret) * d, vx: Math.cos(t.turret) * 760, vy: Math.sin(t.turret) * 760 });
+    p.muzzle(t.x + Math.cos(t.turret) * 38, t.y + Math.sin(t.turret) * 38, t.turret);
+  }
+  p.explosion(wx, wy, 1.3);
+  p.tankDebris(wx, wy, '#8e24aa');
+  for (let i = 0; i < 9; i++) p.update(1 / 60);
+  for (let i = 0; i < 25; i++) p.wreckSmoke(wx, wy);
+  const [pux, puy] = near(...view(0.76, 0.56));
+  const world = { tanks, bullets, missiles: [], powerups: [[1, 6, pux, puy], [2, 3, ...near(...view(0.96, 0.36))]], crateAlive: map.crates.map(() => true) };
+  r.draw(world, p, 0.016, 1.2);
+
+  // Title panel on the left
+  const ctx = r.ctx;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const g = ctx.createLinearGradient(0, 0, W * 0.62, 0);
+  g.addColorStop(0, 'rgba(12,16,8,0.92)');
+  g.addColorStop(0.7, 'rgba(12,16,8,0.6)');
+  g.addColorStop(1, 'rgba(12,16,8,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  await document.fonts.load("100px 'Black Ops One'");
+  ctx.textBaseline = 'alphabetic';
+  const title = (text, x, y, size, fill, shadow) => {
+    ctx.font = `${size}px 'Black Ops One'`;
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillText(text, x + 4, y + 14);
+    ctx.fillStyle = shadow;
+    ctx.fillText(text, x, y + 7);
+    ctx.fillStyle = fill;
+    ctx.fillText(text, x, y);
+  };
+  title('TANK', 70, 220, 150, '#f4f1e6', '#3c4a26');
+  title('FIGHT', 70, 360, 150, BRAND, '#6b4f0c');
+  ctx.font = "700 34px system-ui, 'Segoe UI', Roboto, sans-serif";
+  ctx.fillStyle = '#f4f1e6';
+  ctx.fillText('Multiplayer tank battles in your browser', 74, 440);
+  ctx.font = "600 26px system-ui, 'Segoe UI', Roboto, sans-serif";
+  ctx.fillStyle = 'rgba(244,241,230,0.75)';
+  ctx.fillText('No signup  ·  Made for phones  ·  Up to 16 players', 74, 490);
+  // Play button pill
+  ctx.fillStyle = BRAND;
+  roundRect(ctx, 74, 525, 250, 64, 16); ctx.fill();
+  ctx.fillStyle = '#3a2a00';
+  ctx.font = "34px 'Black Ops One'";
+  ctx.fillText('PLAY NOW', 104, 570);
+  return canvas.toDataURL('image/jpeg', 0.88);
+}
+
+window.makeIcon = icon;
+window.makeCard = card;
+window.ready = true;
+</script>
+</body>
+</html>

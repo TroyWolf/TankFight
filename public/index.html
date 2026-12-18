@@ -7,11 +7,37 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>TankFight</title>
+  <meta name="apple-mobile-web-app-title" content="TankFight" />
+  <meta name="application-name" content="TankFight" />
+  <title>%TITLE%</title>
+  <meta name="description" content="%DESC%" />
+
+  <!-- Link previews (filled in by the server so URLs are absolute) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="TankFight" />
+  <meta property="og:title" content="%TITLE%" />
+  <meta property="og:description" content="%DESC%" />
+  <meta property="og:url" content="%URL%" />
+  <meta property="og:image" content="%ORIGIN%/og-image.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="TankFight: colorful tanks battling in a desert arena" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="%TITLE%" />
+  <meta name="twitter:description" content="%DESC%" />
+  <meta name="twitter:image" content="%ORIGIN%/og-image.jpg" />
+
+  <!-- Icons and install -->
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -40,6 +66,20 @@
     </div>
   </div>
 
+  <button id="install" class="pill install hidden">&#x1F4F2; INSTALL APP</button>
+
+  <div id="iosinstall" class="hidden">
+    <div class="sheet">
+      <h2>Install TankFight</h2>
+      <ol>
+        <li>Tap the <b>Share</b> button <span class="share-ico"></span> in the browser bar</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b></li>
+        <li>Tap <b>Add</b>. TankFight will open full screen from your home screen</li>
+      </ol>
+      <button id="iosclose" class="btn primary">GOT IT</button>
+    </div>
+  </div>
+
   <div id="topbar" class="hidden">
     <button id="leave" class="pill" aria-label="Leave">&#x2715;</button>
     <button id="invite" class="pill">ROOM <b id="roomcode">----</b> &middot; INVITE</button>
@@ -55,6 +95,6 @@
 
   <div id="toast"></div>
 
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="/js/main.js"></script>
 </body>
 </html>
