@@ -13,7 +13,7 @@ html, body {
   -webkit-touch-callout: none;
 }
 
-#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
 
 .hidden { display: none !important; }
 

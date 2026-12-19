@@ -78,7 +78,9 @@ function hideConnecting() { $('connecting').classList.add('hidden'); }
 async function enterFullscreen() {
   const el = document.documentElement;
   try {
-    if (matchMedia('(pointer: coarse)').matches && el.requestFullscreen && !document.fullscreenElement) {
+    // Desktop too: in a window, the aim cursor can wander onto the dock or
+    // other apps and a fire click switches to them.
+    if (el.requestFullscreen && !document.fullscreenElement) {
       await el.requestFullscreen({ navigationUI: 'hide' });
     }
     await screen.orientation?.lock?.('landscape');
