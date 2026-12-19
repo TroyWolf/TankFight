@@ -34,6 +34,10 @@ export class Input {
       this.mouse.down = true;
       this.mouse.active = true;
       this.mouse.x = e.clientX; this.mouse.y = e.clientY;
+      // Back to fullscreen after Esc, so the cursor can't reach other windows.
+      if (this.enabled && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      }
       return;
     }
     this.touchMode = true;
