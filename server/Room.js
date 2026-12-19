@@ -17,7 +17,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
 export class Room {
-  constructor(code, isPublic, onEmpty) {
+  constructor(code, isPublic, botLevel, onEmpty) {
     this.code = code;
     this.isPublic = isPublic;
     this.onEmpty = onEmpty;
@@ -33,7 +33,7 @@ export class Room {
     this.standings = null;
     this.hostId = null;
     this.fillBots = true;
-    this.botLevel = 'normal';
+    this.botLevel = BOT_LEVELS.includes(botLevel) ? botLevel : 'normal';
     this.lobbyDirty = true;
     this.newRound(false);
     if (!isPublic) this.state = 'lobby';

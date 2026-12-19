@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Room } from './Room.js';
+import { BOT_LEVELS } from './Bot.js';
 import { COLORS } from '../shared/constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -54,26 +55,26 @@ function newCode() {
   }
 }
 
-function createRoom(isPublic) {
+function createRoom(isPublic, botLevel = 'normal') {
   const code = newCode();
-  const room = new Room(code, isPublic, (r) => {
+  const room = new Room(code, isPublic, botLevel, (r) => {
     r.destroy();
     rooms.delete(r.code);
     console.log(`room ${r.code} closed (${rooms.size} open)`);
   });
   rooms.set(code, room);
-  console.log(`room ${code} opened (${isPublic ? 'public' : 'private'})`);
+  console.log(`room ${code} opened (${isPublic ? `public, ${botLevel} bots` : 'private'})`);
   return room;
 }
 
-function quickPlayRoom() {
-  // Prefer the busiest public room that still has space.
+function quickPlayRoom(botLevel) {
+  // Prefer the busiest public room at this bot difficulty that still has space.
   let best = null;
   for (const r of rooms.values()) {
-    if (!r.isPublic || r.humanCount >= 10) continue;
+    if (!r.isPublic || r.botLevel !== botLevel || r.humanCount >= 10) continue;
     if (!best || r.humanCount > best.humanCount) best = r;
   }
-  return best || createRoom(true);
+  return best || createRoom(true, botLevel);
 }
 
 function cleanName(name) {
@@ -103,7 +104,7 @@ wss.on('connection', (ws) => {
         if (!room) { ws.send(JSON.stringify({ t: 'error', msg: `Room ${String(msg.room).toUpperCase().slice(0, 6)} not found` })); return; }
         if (room.isFull) { ws.send(JSON.stringify({ t: 'error', msg: 'That room is full' })); room = null; return; }
       } else {
-        room = quickPlayRoom();
+        room = quickPlayRoom(BOT_LEVELS.includes(msg.level) ? msg.level : 'normal');
       }
       player = room.addHuman(ws, cleanName(msg.name), color);
     } else if (msg.t === 'start' && player) {

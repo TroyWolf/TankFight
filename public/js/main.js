@@ -225,7 +225,26 @@ function leave() {
   requestAnimationFrame(drawPreview);
 }
 
-$('quick').onclick = () => join({});
+// Quick Play bot difficulty, remembered between visits
+let quickLevel = localStorage.getItem('tf_level');
+if (!['easy', 'normal', 'hard'].includes(quickLevel)) quickLevel = 'normal';
+function showQuickLevel() {
+  for (const b of $('quicklevel').querySelectorAll('button')) {
+    const on = b.dataset.level === quickLevel;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+}
+for (const b of $('quicklevel').querySelectorAll('button')) {
+  b.onclick = () => {
+    quickLevel = b.dataset.level;
+    localStorage.setItem('tf_level', quickLevel);
+    showQuickLevel();
+  };
+}
+showQuickLevel();
+
+$('quick').onclick = () => join({ level: quickLevel });
 $('create').onclick = () => join({ create: true });
 $('join').onclick = () => {
   const code = $('code').value.trim().toUpperCase();
