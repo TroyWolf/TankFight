@@ -48,8 +48,8 @@
 Requires Node 18 or newer.
 
 ```bash
-git clone https://github.com/TroyWolf/tankfight.git
-cd tankfight
+git clone https://github.com/TroyWolf/TankFight.git
+cd TankFight
 npm install
 npm start          # or: npm run dev   (restarts on server changes)
 ```
