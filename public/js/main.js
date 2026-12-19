@@ -113,7 +113,7 @@ async function join(opts) {
     $('connecting').classList.add('hidden');
     $('menu').classList.add('hidden');
     session = { myId: m.id, room: m.room, isPublic: m.isPublic };
-    lobby = { state: m.state, host: m.host, fillBots: m.fillBots, roster: m.roster };
+    lobby = { state: m.state, host: m.host, fillBots: m.fillBots, botLevel: m.botLevel, roster: m.roster };
     const url = new URL(location.href);
     url.search = `?room=${m.room}`;
     history.replaceState(null, '', url);
@@ -201,6 +201,14 @@ function renderLobby() {
   const bots = $('lobbybots');
   bots.checked = !!lobby.fillBots;
   bots.disabled = !isHost;
+  const level = $('lobbylevel');
+  level.classList.toggle('hidden', !lobby.fillBots);
+  for (const b of level.querySelectorAll('button')) {
+    const on = b.dataset.level === (lobby.botLevel || 'normal');
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    b.disabled = !isHost;
+  }
   $('lobbystart').classList.toggle('hidden', !isHost);
   $('lobbywait').classList.toggle('hidden', isHost);
 }
@@ -217,7 +225,26 @@ function leave() {
   requestAnimationFrame(drawPreview);
 }
 
-$('quick').onclick = () => join({});
+// Quick Play bot difficulty, remembered between visits
+let quickLevel = localStorage.getItem('tf_level');
+if (!['easy', 'normal', 'hard'].includes(quickLevel)) quickLevel = 'normal';
+function showQuickLevel() {
+  for (const b of $('quicklevel').querySelectorAll('button')) {
+    const on = b.dataset.level === quickLevel;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+}
+for (const b of $('quicklevel').querySelectorAll('button')) {
+  b.onclick = () => {
+    quickLevel = b.dataset.level;
+    localStorage.setItem('tf_level', quickLevel);
+    showQuickLevel();
+  };
+}
+showQuickLevel();
+
+$('quick').onclick = () => join({ level: quickLevel });
 $('create').onclick = () => join({ create: true });
 $('join').onclick = () => {
   const code = $('code').value.trim().toUpperCase();
@@ -253,6 +280,9 @@ $('lobbyinvite').onclick = () => shareInvite(session?.room);
 $('lobbystart').onclick = () => net?.send({ t: 'start' });
 $('lobbybots').onchange = (e) => net?.send({ t: 'bots', on: e.target.checked });
 $('lobbyleave').onclick = () => leave();
+for (const b of $('lobbylevel').querySelectorAll('button')) {
+  b.onclick = () => net?.send({ t: 'botlevel', level: b.dataset.level });
+}
 
 // Keep audio alive after the first gesture (iOS)
 window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
