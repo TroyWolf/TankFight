@@ -110,6 +110,8 @@ wss.on('connection', (ws) => {
       room.startGame(player);
     } else if (msg.t === 'bots' && player) {
       room.setFillBots(player, !!msg.on);
+    } else if (msg.t === 'botlevel' && player) {
+      room.setBotLevel(player, String(msg.level));
     } else if (msg.t === 'ping') {
       ws.send(JSON.stringify({ t: 'pong', c: msg.c }));
     }

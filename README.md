@@ -28,8 +28,8 @@ Environment variables:
 - Shoot **crates** to break them. They often drop power-ups:
   Triple Shot, Rapid Fire, Shield, Speed Boost, Repair and Homing Missiles.
 - **Quick Play** puts you straight into a battle in a public room.
-- **Create Room** opens a lobby with a 4-letter code. Tap **INVITE FRIENDS** to share the link `/?room=CODE`. The players who join are listed as they arrive. The host (★) chooses whether bots fill the empty slots and presses **START BATTLE** when ready. If the host leaves, the next player becomes host. After each round's podium, everyone goes back to the lobby. A friend who opens the link mid-round joins the battle in progress.
-- **Bots** fill each room up to 6 tanks (in created rooms, only if the host leaves bots on) and step aside as humans join. A room holds up to 16 human players. Quick Play starts a new public room once one has 10 players.
+- **Create Room** opens a lobby with a 4-letter code. Tap **INVITE FRIENDS** to share the link `/?room=CODE`. The players who join are listed as they arrive. The host (★) chooses whether bots fill the empty slots and how tough they are (Easy, Normal or Hard), then presses **START BATTLE** when ready. If the host leaves, the next player becomes host. After each round's podium, everyone goes back to the lobby. A friend who opens the link mid-round joins the battle in progress.
+- **Bots** fill each room up to 6 tanks (in created rooms, only if the host leaves bots on) and step aside as humans join. They play like people: they react a beat late, settle their aim, fire paced shots, retreat when hurt, prefer fighting each other and don't gang up on one human. Public rooms use Normal. A room holds up to 16 human players. Quick Play starts a new public room once one has 10 players.
 
 ## Link previews, icons, installing
 
@@ -44,7 +44,7 @@ Note: link unfurlers (iMessage, Slack, Discord...) can only fetch public URLs, s
 ```
 server/index.js    Express static server + WebSocket (/ws), room routing
 server/Room.js     Authoritative 30 Hz simulation, rounds, power-ups, snapshots (15 Hz)
-server/Bot.js      AI: targeting with lead, strafing, power-up hunting, unsticking
+server/Bot.js      AI: difficulty profiles, delayed perception, targeting, power-up hunting, unsticking
 shared/            Code used by both server and browser (constants, physics, map generator)
 public/js/         Browser client: no build step, plain ES modules + Canvas 2D
   game.js          Client game loop, event handling, world assembly

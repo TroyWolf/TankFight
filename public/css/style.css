@@ -193,6 +193,12 @@ body.playing #install { display: none; }
 .panel label.check { display: flex; align-items: center; gap: 8px; font-size: 14px; letter-spacing: 0; text-transform: none; opacity: .9; cursor: pointer; }
 label.check input { width: 20px; height: 20px; accent-color: #f0b400; }
 .panel label.check:has(input:disabled) { opacity: .55; cursor: default; }
+.seg { display: flex; align-items: center; gap: 6px; }
+.seg-label { font-size: 14px; opacity: .9; margin-right: 4px; }
+.seg button { flex: 1; padding: 8px 4px; border: 2px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.06); color: inherit; font: inherit; font-weight: 700; font-size: 13px; letter-spacing: 1px; cursor: pointer; }
+.seg button.on { background: #f0b400; border-color: #f0b400; color: #1a1300; }
+.seg button:disabled { cursor: default; opacity: .55; }
+.seg button.on:disabled { opacity: .8; }
 .lobby-wait { text-align: center; opacity: .75; padding: 10px 0; font-style: italic; }
 @media (max-height: 480px) {
   .lobby-panel { gap: 5px; padding: 12px; }

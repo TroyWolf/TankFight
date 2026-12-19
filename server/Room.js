@@ -9,7 +9,7 @@ import {
 } from '../shared/constants.js';
 import { generateMap } from '../shared/map.js';
 import { moveTank, solidsFor, angleDiff, pointInRect, resolveCircleRect } from '../shared/physics.js';
-import { Bot } from './Bot.js';
+import { Bot, BOT_LEVELS, TRAIL_LEN } from './Bot.js';
 
 const ROUND_SECONDS = Number(process.env.ROUND_SECONDS) || ROUND_TIME;
 
@@ -33,6 +33,7 @@ export class Room {
     this.standings = null;
     this.hostId = null;
     this.fillBots = true;
+    this.botLevel = 'normal';
     this.lobbyDirty = true;
     this.newRound(false);
     if (!isPublic) this.state = 'lobby';
@@ -74,6 +75,7 @@ export class Room {
       power: POWER.NONE, powerUntil: 0,
       kills: 0, deaths: 0, streak: 0,
       cooldown: 0,
+      lastHitBy: 0, lastHitAt: 0, trail: [],
       inputs: [], lastSeq: 0,
       input: { mx: 0, my: 0, aim: 0, fire: false },
     };
@@ -96,6 +98,7 @@ export class Room {
       isPublic: this.isPublic,
       host: this.hostId,
       fillBots: this.fillBots,
+      botLevel: this.botLevel,
       map: this.map,
       crates: this.crateAlive.map((a) => (a ? 1 : 0)),
       roster: this.roster(),
@@ -135,6 +138,14 @@ export class Room {
     this.lobbyDirty = true;
   }
 
+  setBotLevel(t, level) {
+    if (t.id !== this.hostId || this.state !== 'lobby' || !BOT_LEVELS.includes(level)) return;
+    this.botLevel = level;
+    // Bots only exist once a game starts, but keep any that do in step.
+    for (const p of this.players.values()) if (p.bot) p.bot = new Bot(level);
+    this.lobbyDirty = true;
+  }
+
   returnToLobby() {
     this.state = 'lobby';
     this.standings = null;
@@ -159,7 +170,7 @@ export class Room {
         const freeColors = COLORS.filter((c) => !taken.has(c));
         const pool = freeColors.length ? freeColors : COLORS;
         const color = pool[Math.floor(Math.random() * pool.length)];
-        this.createTank(name, color, new Bot());
+        this.createTank(name, color, new Bot(this.botLevel));
       }
     } else if (bots.length > want) {
       bots.sort((a, b) => a.kills - b.kills);
@@ -241,6 +252,8 @@ export class Room {
     t.cooldown = 0;
     t.spawnShieldUntil = this.tick + SPAWN_SHIELD * TICK_RATE;
     t.inputs.length = 0;
+    t.trail.length = 0;
+    t.lastHitBy = 0;
     this.events.push(['r', t.id]);
   }
 
@@ -291,6 +304,8 @@ export class Room {
       t.turret = t.input.aim;
       t.vx = (t.x - px) / DT;
       t.vy = (t.y - py) / DT;
+      t.trail.push({ x: t.x, y: t.y, vx: t.vx, vy: t.vy });
+      if (t.trail.length > TRAIL_LEN) t.trail.shift();
 
       if (t.cooldown > 0) t.cooldown--;
       if (t.input.fire && t.cooldown <= 0) this.fire(t);
@@ -420,6 +435,7 @@ export class Room {
     if (this.tick < t.spawnShieldUntil) { this.events.push(['d', t.id, 0]); return; }
     if (t.power === POWER.SHIELD) { this.events.push(['d', t.id, 0]); return; }
     t.hp -= amount;
+    if (attacker && attacker !== t) { t.lastHitBy = attacker.id; t.lastHitAt = this.tick; }
     this.events.push(['d', t.id, amount, attacker ? attacker.id : 0]);
     if (t.hp <= 0) this.kill(t, attacker);
   }
@@ -430,6 +446,7 @@ export class Room {
     victim.deaths++;
     victim.streak = 0;
     victim.power = POWER.NONE;
+    if (victim.bot) victim.bot.died();
     victim.respawnAt = this.tick + RESPAWN_TIME * TICK_RATE;
     let streak = 0;
     if (killer && killer !== victim && this.players.has(killer.id)) {
@@ -511,7 +528,7 @@ export class Room {
     if (this.lobbyDirty) {
       this.lobbyDirty = false;
       if (!this.isPublic) {
-        this.broadcast({ t: 'lobby', state: this.state, host: this.hostId, fillBots: this.fillBots, roster: this.roster() });
+        this.broadcast({ t: 'lobby', state: this.state, host: this.hostId, fillBots: this.fillBots, botLevel: this.botLevel, roster: this.roster() });
       }
     }
     if (this.state === 'lobby') { this.events = []; return; }

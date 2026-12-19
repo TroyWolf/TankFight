@@ -76,6 +76,12 @@
       <label>Players <span id="lobbycount"></span></label>
       <ul id="lobbyplayers"></ul>
       <label class="check"><input type="checkbox" id="lobbybots" checked /> Fill empty slots with bots</label>
+      <div id="lobbylevel" class="seg" role="radiogroup" aria-label="Bot difficulty">
+        <span class="seg-label">Bots</span>
+        <button type="button" data-level="easy" role="radio">EASY</button>
+        <button type="button" data-level="normal" role="radio">NORMAL</button>
+        <button type="button" data-level="hard" role="radio">HARD</button>
+      </div>
       <button id="lobbystart" class="btn primary">START BATTLE</button>
       <p id="lobbywait" class="lobby-wait">Waiting for the host to start&hellip;</p>
       <button id="lobbyleave" class="btn">LEAVE</button>
