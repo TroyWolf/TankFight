@@ -12,6 +12,13 @@ import { moveTank, solidsFor, angleDiff, pointInRect, resolveCircleRect } from '
 import { Bot, BOT_LEVELS, TRAIL_LEN } from './Bot.js';
 
 const ROUND_SECONDS = Number(process.env.ROUND_SECONDS) || ROUND_TIME;
+// How long a dropped player's seat is held for them to reconnect.
+const RECONNECT_MS = Number(process.env.RECONNECT_MS) || 90_000;
+// How long a dropped host keeps host before it passes to a connected player.
+const HOST_GRACE_MS = Number(process.env.HOST_GRACE_MS) || 20_000;
+// How long an empty private room stays open for someone to (re)join.
+const EMPTY_ROOM_MS = Number(process.env.EMPTY_ROOM_MS) || 300_000;
+const NEW_HOST_MSG = 'The host disconnected. You are now the host.';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
@@ -32,6 +39,8 @@ export class Room {
     this.rosterDirty = true;
     this.standings = null;
     this.hostId = null;
+    this.hadHost = false;
+    this.emptyTimer = null;
     this.fillBots = true;
     this.botLevel = BOT_LEVELS.includes(botLevel) ? botLevel : 'normal';
     this.lobbyDirty = true;
@@ -62,6 +71,8 @@ export class Room {
 
   destroy() {
     clearInterval(this.timer);
+    clearTimeout(this.emptyTimer);
+    for (const p of this.players.values()) this.clearTimers(p);
   }
 
   // ---------------------------------------------------------------- players
@@ -70,6 +81,7 @@ export class Room {
     const t = {
       id: this.nextId++,
       name, color, bot, ws: null,
+      token: null, offline: false, offlineAt: 0, dropTimer: null, hostTimer: null,
       x: 0, y: 0, hull: 0, turret: 0, vx: 0, vy: 0,
       hp: TANK_HP, alive: false, respawnAt: 0, spawnShieldUntil: 0,
       power: POWER.NONE, powerUntil: 0,
@@ -85,15 +97,31 @@ export class Room {
     return t;
   }
 
-  addHuman(ws, name, colorIdx) {
+  addHuman(ws, name, colorIdx, token = null) {
+    clearTimeout(this.emptyTimer);
+    this.emptyTimer = null;
     const t = this.createTank(name, COLORS[colorIdx] || COLORS[0], null);
     t.ws = ws;
-    if (this.hostId === null || !this.players.has(this.hostId)) this.hostId = t.id;
+    t.token = token;
+    const takesHost = this.hostId === null || !this.players.has(this.hostId);
+    if (takesHost) this.hostId = t.id;
     this.lobbyDirty = true;
     this.balanceBots();
+    this.sendWelcome(t);
+    if (takesHost) {
+      if (this.hadHost && !this.isPublic) this.send(t, { t: 'host', msg: NEW_HOST_MSG });
+      this.hadHost = true;
+    } else {
+      this.ensureHost(); // the host may be long gone with nobody else connected
+    }
+    return t;
+  }
+
+  sendWelcome(t) {
     this.send(t, {
       t: 'welcome',
       id: t.id,
+      token: t.token, // may be an adopted seat's token; the client keeps it
       room: this.code,
       isPublic: this.isPublic,
       host: this.hostId,
@@ -105,23 +133,89 @@ export class Room {
       state: this.state,
       standings: this.state === 'end' ? this.standings : null,
     });
+  }
+
+  findByToken(token) {
+    if (!token) return null;
+    for (const p of this.players.values()) if (!p.bot && p.token === token) return p;
+    return null;
+  }
+
+  clearTimers(t) {
+    clearTimeout(t.dropTimer);
+    clearTimeout(t.hostTimer);
+    t.dropTimer = t.hostTimer = null;
+  }
+
+  /** The player's socket closed: hold their seat for a while instead of removing them. */
+  disconnect(t, ws) {
+    if (t.ws !== ws || !this.players.has(t.id)) return;
+    t.ws = null;
+    t.offline = true;
+    t.offlineAt = Date.now();
+    t.inputs.length = 0;
+    t.input = { mx: 0, my: 0, aim: t.turret, fire: false };
+    this.rosterDirty = true;
+    this.lobbyDirty = true;
+    this.clearTimers(t);
+    t.dropTimer = setTimeout(() => this.removePlayer(t), RECONNECT_MS);
+    if (t.id === this.hostId) t.hostTimer = setTimeout(() => this.ensureHost(), HOST_GRACE_MS);
+  }
+
+  /** A dropped player came back on a new socket. */
+  resume(t, ws) {
+    this.clearTimers(t);
+    if (t.ws && t.ws !== ws) {
+      // Tell the old socket it was taken over so that tab stops reconnecting.
+      this.send(t, { t: 'replaced' });
+      try { t.ws.close(); } catch { /* already gone */ }
+    }
+    t.ws = ws;
+    t.offline = false;
+    t.inputs.length = 0;
+    t.lastSeq = 0; // the client restarts its input sequence
+    this.rosterDirty = true;
+    this.lobbyDirty = true;
+    this.sendWelcome(t);
+    this.ensureHost();
     return t;
   }
 
+  /** Make sure the host is connected, or only briefly away; otherwise hand host on. */
+  ensureHost() {
+    const host = this.players.get(this.hostId);
+    if (host && (!host.offline || Date.now() - host.offlineAt < HOST_GRACE_MS)) return;
+    let next = null;
+    for (const p of this.players.values()) if (!p.bot && !p.offline && (!next || p.id < next.id)) next = p;
+    if (!next) {
+      if (!host) this.hostId = null;
+      return;
+    }
+    this.hostId = next.id;
+    this.lobbyDirty = true;
+    if (!this.isPublic) this.send(next, { t: 'host', msg: NEW_HOST_MSG });
+  }
+
   removePlayer(t) {
+    if (!this.players.has(t.id)) return;
+    this.clearTimers(t);
     this.players.delete(t.id);
     this.bullets = this.bullets.filter((b) => b.owner !== t.id);
     this.rosterDirty = true;
+    this.lobbyDirty = true;
     if (this.humanCount === 0) {
-      this.onEmpty(this);
+      if (this.isPublic) { this.onEmpty(this); return; }
+      // Keep an empty private room open a while so the host (or anyone with
+      // the link) can still get in; the first one in becomes host.
+      this.hostId = null;
+      if (this.state !== 'lobby') this.returnToLobby();
+      else this.balanceBots();
+      clearTimeout(this.emptyTimer);
+      this.emptyTimer = setTimeout(() => this.onEmpty(this), EMPTY_ROOM_MS);
       return;
     }
-    if (t.id === this.hostId) {
-      let next = null;
-      for (const p of this.players.values()) if (!p.bot && (!next || p.id < next.id)) next = p;
-      this.hostId = next ? next.id : null;
-    }
-    this.lobbyDirty = true;
+    if (t.id === this.hostId) this.hostId = null;
+    this.ensureHost();
     this.balanceBots();
   }
 
@@ -180,7 +274,7 @@ export class Room {
   }
 
   roster() {
-    return [...this.players.values()].map((p) => [p.id, p.name, p.color, p.bot ? 1 : 0, p.kills, p.deaths]);
+    return [...this.players.values()].map((p) => [p.id, p.name, p.color, p.bot ? 1 : 0, p.kills, p.deaths, p.offline ? 1 : 0]);
   }
 
   handleInput(t, msg) {

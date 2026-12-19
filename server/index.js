@@ -82,6 +82,25 @@ function cleanName(name) {
   return s || 'Tanker' + Math.floor(Math.random() * 900 + 100);
 }
 
+function cleanToken(token) {
+  const s = String(token || '');
+  return /^[A-Za-z0-9-]{8,64}$/.test(s) ? s : null;
+}
+
+const cleanColor = (c) => Math.max(0, Math.min(COLORS.length - 1, c | 0));
+
+/**
+ * The seat this client may take back in room r: its own (same tab, after a
+ * dropped socket), or one left by a closed tab in the same browser (`adopt`),
+ * but only if that seat is offline so two live tabs never fight over it.
+ */
+function seatFor(r, msg) {
+  const own = r.findByToken(cleanToken(msg.token));
+  if (own) return own;
+  const left = r.findByToken(cleanToken(msg.adopt));
+  return left && left.offline ? left : null;
+}
+
 wss.on('connection', (ws) => {
   let room = null;
   let player = null;
@@ -95,31 +114,57 @@ wss.on('connection', (ws) => {
       if (msg[0] === 'i' && player) room.handleInput(player, msg);
       return;
     }
-    if (msg.t === 'join' && !player) {
-      const color = Math.max(0, Math.min(COLORS.length - 1, msg.color | 0));
+    if (msg.t === 'resume' && !player) {
+      // A client coming back after its socket dropped (app switch, reload...).
+      const r = rooms.get(String(msg.room || '').toUpperCase());
+      if (!r) { ws.send(JSON.stringify({ t: 'error', code: 'resume', msg: 'That battle has ended' })); return; }
+      const token = cleanToken(msg.token);
+      const seat = seatFor(r, msg);
+      if (seat) {
+        room = r;
+        player = r.resume(seat, ws);
+      } else if (!msg.rejoin && !(msg.adopt && !r.findByToken(cleanToken(msg.adopt)))) {
+        // Offered a closed tab's seat that another live tab is using: don't
+        // auto-join as a second copy, let them choose from the menu.
+        ws.send(JSON.stringify({ t: 'error', code: 'resume', msg: '' }));
+      } else if (!r.isFull) {
+        // Their seat expired but the room is still open: join it fresh.
+        room = r;
+        player = r.addHuman(ws, cleanName(msg.name), cleanColor(msg.color), token);
+      } else {
+        ws.send(JSON.stringify({ t: 'error', code: 'resume', msg: 'That room is full' }));
+      }
+    } else if (msg.t === 'join' && !player) {
+      const color = cleanColor(msg.color);
       if (msg.create) {
         room = createRoom(false);
       } else if (msg.room) {
         room = rooms.get(String(msg.room).toUpperCase());
         if (!room) { ws.send(JSON.stringify({ t: 'error', msg: `Room ${String(msg.room).toUpperCase().slice(0, 6)} not found` })); return; }
+        const seat = seatFor(room, msg);
+        if (seat) { player = room.resume(seat, ws); return; }
         if (room.isFull) { ws.send(JSON.stringify({ t: 'error', msg: 'That room is full' })); room = null; return; }
       } else {
         room = quickPlayRoom(BOT_LEVELS.includes(msg.level) ? msg.level : 'normal');
       }
-      player = room.addHuman(ws, cleanName(msg.name), color);
+      player = room.addHuman(ws, cleanName(msg.name), color, cleanToken(msg.token));
     } else if (msg.t === 'start' && player) {
       room.startGame(player);
     } else if (msg.t === 'bots' && player) {
       room.setFillBots(player, !!msg.on);
     } else if (msg.t === 'botlevel' && player) {
       room.setBotLevel(player, String(msg.level));
+    } else if (msg.t === 'leave' && player) {
+      room.removePlayer(player);
+      room = null;
+      player = null;
     } else if (msg.t === 'ping') {
       ws.send(JSON.stringify({ t: 'pong', c: msg.c }));
     }
   });
 
   ws.on('close', () => {
-    if (room && player) room.removePlayer(player);
+    if (room && player) room.disconnect(player, ws);
     room = null;
     player = null;
   });

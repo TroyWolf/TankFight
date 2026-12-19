@@ -9,29 +9,71 @@ export class Net {
     this.ws = null;
     this.handlers = {};
     this.rtt = 0;
+    this.closed = false;
+    this.probes = new Map();
   }
 
+  /** Opens a socket. Handlers survive across calls, so this also reconnects. */
   connect() {
+    if (this.ws) this.dropSocket();
     return new Promise((resolve, reject) => {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(`${proto}//${location.host}/ws`);
       this.ws = ws;
+      let opened = false;
       ws.onopen = () => {
+        opened = true;
         resolve();
+        clearInterval(this.pingTimer);
         this.pingTimer = setInterval(() => this.send({ t: 'ping', c: performance.now() }), 2000);
       };
-      ws.onerror = () => reject(new Error('Could not connect to the server'));
+      ws.onerror = () => { if (!opened) reject(new Error('Could not connect to the server')); };
       ws.onclose = () => {
+        if (!opened) reject(new Error('Could not connect to the server'));
+        if (this.ws !== ws) return; // an old socket we already replaced
         clearInterval(this.pingTimer);
-        this.handlers.close?.();
+        this.ws = null;
+        if (!this.closed && opened) this.handlers.drop?.();
       };
       ws.onmessage = (e) => {
+        if (this.ws !== ws) return;
         let msg;
         try { msg = JSON.parse(e.data); } catch { return; }
-        if (msg.t === 'pong') { this.rtt = this.rtt ? this.rtt * 0.7 + (performance.now() - msg.c) * 0.3 : performance.now() - msg.c; return; }
+        if (msg.t === 'pong') {
+          const done = this.probes.get(msg.c);
+          if (done) { this.probes.delete(msg.c); done(true); return; }
+          if (msg.c < 0) return; // a probe answered after it timed out
+          const rtt = performance.now() - msg.c;
+          this.rtt = this.rtt ? this.rtt * 0.7 + rtt * 0.3 : rtt;
+          return;
+        }
         this.handlers[msg.t]?.(msg);
       };
     });
+  }
+
+  get isOpen() { return !!this.ws && this.ws.readyState === 1; }
+
+  /**
+   * Checks the socket really works. After the app is backgrounded, mobile
+   * browsers can report an open socket that is actually dead.
+   */
+  probe(timeoutMs = 2500) {
+    if (!this.isOpen) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const c = -performance.now(); // negative so it never matches a regular ping
+      this.probes.set(c, resolve);
+      this.send({ t: 'ping', c });
+      setTimeout(() => { if (this.probes.delete(c)) resolve(false); }, timeoutMs);
+    });
+  }
+
+  /** Abandons the current socket without firing 'drop'. */
+  dropSocket() {
+    const ws = this.ws;
+    this.ws = null;
+    clearInterval(this.pingTimer);
+    if (ws) { try { ws.close(); } catch { /* ignore */ } }
   }
 
   on(type, fn) { this.handlers[type] = fn; }
@@ -40,10 +82,11 @@ export class Net {
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(obj));
   }
 
+  /** Done for good: no more handlers, no reconnects. */
   close() {
+    this.closed = true;
     this.handlers = {};
-    if (this.ws) this.ws.close();
-    this.ws = null;
+    this.dropSocket();
   }
 }
 
