@@ -17,6 +17,9 @@ Environment variables:
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP and WebSocket port |
 | `ROUND_SECONDS` | `180` | Round length (set it low to test the end-of-round podium) |
+| `RECONNECT_MS` | `90000` | How long a dropped player's seat is held so they can reconnect (e.g. after switching apps on a phone) |
+| `HOST_GRACE_MS` | `20000` | How long a dropped host keeps host before it passes to a connected player |
+| `EMPTY_ROOM_MS` | `300000` | How long an empty private room stays open; the first person in becomes host |
 | `PUBLIC_URL` | *(from request)* | Canonical origin for link previews, e.g. `https://tankfight.example.com`. If unset, it's taken from the request (proxy headers are honored). |
 
 ## How to play

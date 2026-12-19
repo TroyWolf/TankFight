@@ -61,13 +61,19 @@ requestAnimationFrame(drawPreview);
 
 function showError(msg) { $('error').textContent = msg || ''; }
 
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $('toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), 2200);
+  toast.timer = setTimeout(() => t.classList.remove('show'), ms);
 }
+
+function showConnecting(text) {
+  $('connectingmsg').textContent = text;
+  $('connecting').classList.remove('hidden');
+}
+function hideConnecting() { $('connecting').classList.add('hidden'); }
 
 async function enterFullscreen() {
   const el = document.documentElement;
@@ -83,37 +89,80 @@ async function enterFullscreen() {
 let session = null; // { myId, room, isPublic }
 let lobby = null;   // { state, host, fillBots, roster }
 
-async function join(opts) {
-  showError('');
-  sound.unlock();
-  const name = nameInput.value.trim();
-  localStorage.setItem('tf_name', name);
-  enterFullscreen();
-  $('connecting').classList.remove('hidden');
-
-  net = new Net();
-  try {
-    await net.connect();
-  } catch (e) {
-    $('connecting').classList.add('hidden');
-    showError(e.message);
-    return;
+// Stable per-tab identity so the server can match a reconnecting socket back
+// to the same tank. sessionStorage survives reloads in this tab while other
+// tabs stay separate players.
+function storageGet(key) { try { return sessionStorage.getItem(key); } catch { return null; } }
+function storageSet(key, v) { try { sessionStorage.setItem(key, v); } catch { /* unavailable */ } }
+function storageDel(key) { try { sessionStorage.removeItem(key); } catch { /* unavailable */ } }
+let TOKEN = (() => {
+  let t = storageGet('tf_token');
+  if (!t) {
+    t = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    storageSet('tf_token', t);
   }
+  return t;
+})();
+const SESSION_KEY = 'tf_session'; // which room this tab is in, so a reload can rejoin
+
+// Closing a tab wipes its sessionStorage, so the browser also remembers (in
+// localStorage) the seat it last had in each room. A new tab opening that
+// room's link offers to take it over; the server only allows that while the
+// seat is offline, so two open tabs still play as two separate players.
+const SEATS_KEY = 'tf_seats';
+const SEAT_MAX_AGE = 10 * 60_000;
+function loadSeats() {
+  let seats = {};
+  try { seats = JSON.parse(localStorage.getItem(SEATS_KEY)) || {}; } catch { /* bad data */ }
+  for (const [room, s] of Object.entries(seats)) if (!(Date.now() - s.ts < SEAT_MAX_AGE)) delete seats[room];
+  return seats;
+}
+function saveSeats(seats) { try { localStorage.setItem(SEATS_KEY, JSON.stringify(seats)); } catch { /* unavailable */ } }
+function rememberSeat(room) { const seats = loadSeats(); seats[room] = { token: TOKEN, ts: Date.now() }; saveSeats(seats); }
+function forgetSeat(room) { const seats = loadSeats(); delete seats[room]; saveSeats(seats); }
+function seatToken(room) {
+  const t = room && loadSeats()[String(room).toUpperCase()]?.token;
+  return t && t !== TOKEN ? t : undefined;
+}
+
+function wireNet() {
   net.on('error', (m) => {
-    $('connecting').classList.add('hidden');
+    if (m.code === 'resume') {
+      // Empty msg: a closed tab's seat that another tab is using. Keep it
+      // remembered for that tab and just show the menu with the code filled in.
+      if (m.msg && session?.room) forgetSeat(session.room);
+      leave(false);
+      showError(m.msg);
+      return;
+    }
+    hideConnecting();
     showError(m.msg);
     net.close();
+    net = null;
   });
-  net.on('close', () => {
-    if (!session) return;
-    leave();
+  net.on('replaced', () => {
+    // This seat was picked up by another tab of this browser.
+    leave(false);
+    showError('You rejoined this battle in another tab');
+  });
+  net.on('drop', () => {
+    if (session) { startReconnect(); return; }
+    // Dropped before we ever got into a room
+    hideConnecting();
     showError('Disconnected from server');
+    net.close();
+    net = null;
   });
   net.on('welcome', (m) => {
-    $('connecting').classList.add('hidden');
+    stopReconnect();
+    hideConnecting();
     $('menu').classList.add('hidden');
+    if (game) exitGame(); // resuming: rebuild the game from the fresh welcome
     session = { myId: m.id, room: m.room, isPublic: m.isPublic };
     lobby = { state: m.state, host: m.host, fillBots: m.fillBots, botLevel: m.botLevel, roster: m.roster };
+    if (m.token && m.token !== TOKEN) { TOKEN = m.token; storageSet('tf_token', TOKEN); } // adopted seat
+    storageSet(SESSION_KEY, JSON.stringify({ room: m.room }));
+    rememberSeat(m.room);
     const url = new URL(location.href);
     url.search = `?room=${m.room}`;
     history.replaceState(null, '', url);
@@ -125,10 +174,116 @@ async function join(opts) {
     if (m.state === 'lobby') {
       if (game) exitGame();
       showLobby();
+    } else if (!$('lobby').classList.contains('hidden')) {
+      renderLobby();
     }
   });
+  net.on('host', (m) => toast(m.msg, 4000));
   listenForRound();
-  net.send({ t: 'join', name, color: colorIdx, ...opts });
+}
+
+async function join(opts) {
+  showError('');
+  sound.unlock();
+  const name = nameInput.value.trim();
+  localStorage.setItem('tf_name', name);
+  enterFullscreen();
+  showConnecting('Rolling out...');
+
+  net = new Net();
+  wireNet();
+  try {
+    await net.connect();
+  } catch (e) {
+    hideConnecting();
+    showError(e.message);
+    net.close();
+    net = null;
+    return;
+  }
+  net.send({ t: 'join', name, color: colorIdx, token: TOKEN, adopt: seatToken(opts.room), ...opts });
+}
+
+// ---------------------------------------------------------------- reconnecting
+// Phones suspend the page (and kill its socket) when you switch apps. The
+// server holds our seat for a while; we reconnect and resume into it.
+const GIVE_UP_MS = 90_000;
+const BACKOFF = [500, 1000, 2000];
+let reconnecting = null; // { since, attempt, timer, busy }
+
+function startReconnect() {
+  if (!session || !net) return;
+  if (!reconnecting) {
+    reconnecting = { since: Date.now(), attempt: 0, timer: 0, busy: false };
+    showConnecting('Reconnecting...');
+  }
+  tryReconnect();
+}
+
+function stopReconnect() {
+  if (reconnecting) clearTimeout(reconnecting.timer);
+  reconnecting = null;
+}
+
+async function tryReconnect() {
+  const r = reconnecting;
+  if (!r || r.busy) return;
+  clearTimeout(r.timer);
+  r.busy = true;
+  try {
+    await net.connect();
+    if (reconnecting !== r) return;
+    net.send({ t: 'resume', room: session.room, token: TOKEN, adopt: seatToken(session.room), rejoin: session.myId !== null || session.saved, name: nameInput.value.trim(), color: colorIdx });
+    // The welcome normally arrives right away; if it doesn't, try again.
+    r.timer = setTimeout(tryReconnect, 5000);
+  } catch {
+    if (reconnecting !== r) return;
+    if (Date.now() - r.since > GIVE_UP_MS) {
+      leave();
+      showError('Lost connection to the battle');
+      return;
+    }
+    r.timer = setTimeout(tryReconnect, BACKOFF[r.attempt++] ?? 3000);
+  } finally {
+    r.busy = false;
+  }
+}
+
+// Coming back to the page: reconnect right away instead of waiting on a timer.
+async function checkConnection() {
+  if (!session || !net || document.hidden) return;
+  if (reconnecting) {
+    // Time spent suspended in the background doesn't count toward giving up.
+    reconnecting.since = Date.now();
+    reconnecting.attempt = 0;
+    tryReconnect();
+    return;
+  }
+  if (!net.isOpen) { startReconnect(); return; }
+  const ok = await net.probe();
+  if (!ok && session && net && !reconnecting) {
+    net.dropSocket();
+    startReconnect();
+  }
+}
+document.addEventListener('visibilitychange', checkConnection);
+window.addEventListener('pageshow', checkConnection);
+window.addEventListener('online', checkConnection);
+
+// The OS may have thrown the whole page away while we were in another app,
+// or the tab was closed and the link reopened: if this tab (or a closed tab
+// of this browser) had a seat in the linked room, rejoin it.
+function resumeSaved() {
+  const room = params.get('room')?.toUpperCase();
+  let saved = null;
+  try { saved = JSON.parse(storageGet(SESSION_KEY)); } catch { /* bad data */ }
+  if (!room || (saved?.room !== room && !seatToken(room))) return;
+  net = new Net();
+  wireNet();
+  // `saved`: this tab itself was in the room, so it may rejoin it as a new
+  // player if its seat expired. A seat from a closed tab is only taken over.
+  session = { myId: null, room, isPublic: false, saved: saved?.room === room };
+  startReconnect();
 }
 
 // While in the lobby, the server's 'round' broadcast means the host started.
@@ -176,7 +331,8 @@ function renderLobby() {
   const humans = lobby.roster.filter((p) => !p[3]);
   $('lobbycount').textContent = `${humans.length} / ${MAX_PLAYERS}`;
   const list = $('lobbyplayers');
-  list.replaceChildren(...humans.map(([id, name, color]) => {
+  list.replaceChildren(...humans.map((p) => {
+    const [id, name, color] = p;
     const li = document.createElement('li');
     const dot = document.createElement('span');
     dot.className = 'dot';
@@ -184,6 +340,12 @@ function renderLobby() {
     const nm = document.createElement('span');
     nm.textContent = name;
     li.append(dot, nm);
+    if (p[6]) {
+      const off = document.createElement('span');
+      off.className = 'you';
+      off.textContent = '(reconnecting\u2026)';
+      li.append(off);
+    }
     if (id === session.myId) {
       const you = document.createElement('span');
       you.className = 'you';
@@ -213,11 +375,18 @@ function renderLobby() {
   $('lobbywait').classList.toggle('hidden', isHost);
 }
 
-function leave() {
+function leave(intentional = true) {
+  stopReconnect();
+  hideConnecting();
   exitGame();
+  if (intentional && session?.room) forgetSeat(session.room);
   session = null;
   lobby = null;
-  if (net) net.close();
+  storageDel(SESSION_KEY);
+  if (net) {
+    if (intentional) net.send({ t: 'leave' });
+    net.close();
+  }
   net = null;
   $('lobby').classList.add('hidden');
   $('menu').classList.remove('hidden');
@@ -283,6 +452,8 @@ $('lobbyleave').onclick = () => leave();
 for (const b of $('lobbylevel').querySelectorAll('button')) {
   b.onclick = () => net?.send({ t: 'botlevel', level: b.dataset.level });
 }
+
+resumeSaved();
 
 // Keep audio alive after the first gesture (iOS)
 window.addEventListener('pointerdown', () => sound.unlock(), { passive: true });
