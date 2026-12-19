@@ -32,9 +32,9 @@ page.on('pageerror', (e) => console.error('page error:', e.message));
 await page.goto(`${base}/tools/assets.html`);
 await page.waitForFunction(() => window.ready);
 
-const save = (rel, dataUrl) => {
+const save = (rel, dataUrl, dir = pub) => {
   const buf = Buffer.from(dataUrl.split(',')[1], 'base64');
-  const out = path.join(pub, rel);
+  const out = path.join(dir, rel);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, buf);
   console.log(`  ${rel}  (${(buf.length / 1024).toFixed(1)} KB)`);
@@ -73,7 +73,10 @@ fs.writeFileSync(path.join(pub, 'favicon.ico'), Buffer.concat([header, ...entrie
 console.log('  favicon.ico');
 fs.unlinkSync(path.join(pub, 'icons/favicon-48.png'));
 
-save('og-image.jpg', await page.evaluate((seed) => window.makeCard(seed), Number(process.env.CARD_SEED) || 1234));
+const seed = Number(process.env.CARD_SEED) || 1234;
+save('og-image.jpg', await page.evaluate((s) => window.makeCard(s), seed));
+// README banner: the same scene without the "PLAY NOW" pill
+save('docs/banner.jpg', await page.evaluate((s) => window.makeCard(s, { banner: true }), seed), root);
 
 await browser.close();
 server.close();
