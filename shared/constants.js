@@ -13,6 +13,7 @@ export const RESPAWN_TIME = 3;             // seconds
 export const SPAWN_SHIELD = 2;             // seconds
 
 export const TANK_RADIUS = 26;
+export const BARREL_LENGTH = 52;           // muzzle tip distance from tank center (shells spawn here)
 export const TANK_SPEED = 230;             // px/s
 export const TANK_TURN = 7.5;              // hull rad/s
 export const TANK_HP = 100;

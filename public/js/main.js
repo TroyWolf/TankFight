@@ -51,7 +51,7 @@ function drawPreview() {
   if (pv.width !== Math.round(w * d)) { pv.width = Math.round(w * d); pv.height = Math.round(h * d); }
   pctx.setTransform(d, 0, 0, d, 0, 0);
   pctx.clearRect(0, 0, w, h);
-  const sc = h / 110;
+  const sc = h / 124;
   pctx.translate(w / 2, h / 2);
   pctx.scale(sc, sc);
   drawTank(pctx, 0, 0, { hull: -0.35, turret: -0.35 + Math.sin(pvT * 1.3) * 0.9, color: COLORS[colorIdx], tread: pvT * 20 });
