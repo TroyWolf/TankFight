@@ -39,7 +39,7 @@
 | **Aim and fire** | Right thumb. Fires automatically while held. | Mouse to aim, click or Space to fire |
 
 - **Quick Play** puts you in a public room. Pick the bot difficulty above the button first; you're only matched into public rooms at that difficulty, and your choice is remembered. A new public room opens once one has 10 players.
-- **Create Room** opens a lobby with a 4-letter code. Tap **INVITE FRIENDS** to share the `/?room=CODE` link. The host (★) chooses whether bots fill the empty slots and how tough they are, then presses **START BATTLE**. If the host leaves, the next player takes over. After each round's podium, everyone returns to the lobby.
+- **Create Room** opens a lobby with a 4-letter code. Tap **INVITE FRIENDS** to share the `/?room=CODE` link. The host (★) chooses whether bots fill the empty slots and how tough they are, then presses **START BATTLE**. If the host leaves, the next player takes over. After each round's podium, everyone returns to the lobby, where you can chat or tap a quick emoji.
 - **Shoot crates** to break them. They often drop power-ups.
 - **Bots** fill each room up to 6 tanks (in created rooms, only if the host leaves bots on). They prefer fighting each other and don't gang up on one human.
 

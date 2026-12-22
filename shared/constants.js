@@ -7,6 +7,12 @@ export const SNAP_EVERY = 2;               // send a snapshot every N ticks (15 
 export const MAX_PLAYERS = 16;             // humans per room
 export const MIN_TANKS = 6;                // bots fill the room up to this many tanks
 
+// Lobby chat (private rooms only)
+export const CHAT_MAX_LEN = 120;           // characters per message
+export const CHAT_HISTORY = 40;            // messages kept and sent to joiners
+// Quick-send emoji; clients send an index so only these are ever relayed.
+export const EMOTES = ['👍', '😂', '🔥', '💀', 'GG', '😡', '🎯', '👋'];
+
 export const ROUND_TIME = 180;             // seconds
 export const ROUND_END_TIME = 9;           // seconds of podium between rounds
 export const RESPAWN_TIME = 3;             // seconds

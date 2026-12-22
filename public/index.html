@@ -73,6 +73,7 @@
   </div>
 
   <div id="lobby" class="hidden">
+    <div class="lobby-wrap">
     <div class="panel lobby-panel">
       <div class="lobby-head">
         <span class="lobby-label">ROOM</span>
@@ -91,6 +92,22 @@
       <button id="lobbystart" class="btn primary">START BATTLE</button>
       <p id="lobbywait" class="lobby-wait">Waiting for the host to start&hellip;</p>
       <button id="lobbyleave" class="btn">LEAVE</button>
+    </div>
+    <div class="panel chat-panel">
+      <div class="chat-head">
+        <span class="lobby-label">ROOM</span> <b id="chatcode">----</b>
+        <span id="chatcount"></span>
+        <span class="chat-head-hint">&#x21BB; Turn sideways for room settings</span>
+      </div>
+      <label for="chatinput" class="chat-label">Chat <span class="chat-hint">&middot; &#x1F4F1; turn your phone upright for full-screen chat</span></label>
+      <ul id="chatlog" aria-live="polite"></ul>
+      <div id="emotes" aria-label="Send an emoji"></div>
+      <form id="chatform" autocomplete="off">
+        <input id="chatinput" maxlength="120" autocomplete="off" enterkeyhint="send" placeholder="Say something&hellip;" />
+        <button type="submit" class="btn">SEND</button>
+      </form>
+      <div id="emotefx" aria-hidden="true"></div>
+    </div>
     </div>
   </div>
 

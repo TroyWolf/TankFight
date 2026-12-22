@@ -180,7 +180,8 @@ body.playing #install { display: none; }
   padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   z-index: 10;
 }
-.lobby-panel { width: 100%; max-width: 420px; margin: auto; }
+.lobby-wrap { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center; gap: 16px; width: 100%; max-width: 860px; margin: auto; }
+.lobby-panel { width: 100%; max-width: 420px; }
 .lobby-head { display: flex; align-items: baseline; justify-content: center; gap: 12px; font-family: 'Black Ops One', Impact, sans-serif; }
 .lobby-label { font-size: 16px; letter-spacing: 3px; opacity: .7; }
 #lobbycode { font-size: clamp(40px, 10vw, 60px); letter-spacing: 6px; color: #f7d046; text-shadow: 0 4px 0 #6b4f0c; }
@@ -200,7 +201,91 @@ label.check input { width: 20px; height: 20px; accent-color: #f0b400; }
 .seg button:disabled { cursor: default; opacity: .55; }
 .seg button.on:disabled { opacity: .8; }
 .lobby-wait { text-align: center; opacity: .75; padding: 10px 0; font-style: italic; }
+
+/* ---------------- Lobby chat ---------------- */
+.chat-panel { position: relative; flex: 1 1 300px; max-width: 400px; min-height: 300px; gap: 6px; }
+#chatlog {
+  list-style: none; flex: 1 1 0; min-height: 120px; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 3px;
+  padding: 6px; border-radius: 10px; background: rgba(0,0,0,.25);
+  font-size: 14px; line-height: 1.3;
+  touch-action: pan-y; user-select: text; -webkit-user-select: text;
+  overscroll-behavior: contain;
+}
+#chatlog li { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px; border-radius: 6px; overflow-wrap: anywhere; }
+#chatlog li.mine { background: rgba(247, 208, 70, .08); }
+#chatlog .dot { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 10px; align-self: flex-start; margin-top: .3em; }
+#chatlog b { white-space: nowrap; }
+#chatlog .msg { min-width: 0; }
+#chatlog li.big { align-items: center; }
+#chatlog li.big .dot { align-self: center; margin-top: 0; }
+#chatlog li.big .msg { font-size: 28px; line-height: 1.1; font-family: 'Black Ops One', Impact, sans-serif; }
+#chatlog li.sys { font-style: italic; opacity: .55; font-size: 12px; justify-content: center; }
+#emotes { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+#emotes button {
+  aspect-ratio: 1; min-height: 34px; padding: 0;
+  border: 2px solid rgba(255,255,255,.18); border-radius: 10px; background: rgba(255,255,255,.06);
+  color: #f7d046; font: 400 20px 'Black Ops One', Impact, sans-serif; line-height: 1; cursor: pointer;
+  transition: transform .08s;
+}
+#emotes button:active { transform: scale(.88); background: rgba(247, 208, 70, .25); }
+#chatform { display: flex; gap: 6px; }
+#chatform input { flex: 1; min-width: 0; font-size: 15px; font-weight: 400; padding: 8px 12px; }
+#chatform .btn { font-size: 14px; padding: 8px 12px; }
+#emotefx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: 18px; }
+#emotefx span {
+  position: absolute; bottom: 25%; font-size: 48px; line-height: 1;
+  font-family: 'Black Ops One', Impact, sans-serif; color: #f7d046;
+  text-shadow: 0 3px 8px rgba(0,0,0,.6);
+  animation: emoteFloat 1.8s ease-out forwards;
+}
+@keyframes emoteFloat {
+  0% { transform: translate(-50%, 20px) scale(.4); opacity: 0; }
+  15% { transform: translate(-50%, 0) scale(1.15); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--drift, 0px)), -160px) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { #emotefx { display: none; } }
+
+/* Phones: hint to turn upright in landscape; full-screen chat in portrait.
+   Starting a round hides the lobby and #rotate asks for landscape again. */
+.chat-head, .chat-hint { display: none; }
+@media (orientation: landscape) and (pointer: coarse) {
+  .chat-hint { display: inline; text-transform: none; letter-spacing: 0; font-size: 12px; color: #f7d046; }
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  #lobby { align-items: stretch; overflow: hidden; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .lobby-wrap {
+    flex-direction: column; flex-wrap: nowrap; max-width: none; gap: 0; margin: 0;
+    height: calc(var(--app-h, 100dvh) - max(12px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
+  }
+  .lobby-panel { display: none; }
+  .chat-panel { flex: 1; max-width: none; min-height: 0; padding: 12px; }
+  .chat-label { display: none; }
+  .chat-head {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px;
+    font-family: 'Black Ops One', Impact, sans-serif;
+  }
+  .chat-head .lobby-label { font-size: 13px; }
+  #chatcode { font-size: 26px; letter-spacing: 3px; color: #f7d046; font-weight: 400; }
+  #chatcount { font-family: system-ui, sans-serif; font-size: 13px; opacity: .75; }
+  .chat-head-hint { flex-basis: 100%; font: 12px system-ui, sans-serif; color: #f7d046; opacity: .85; }
+  #chatlog { font-size: 16px; }
+  #chatlog li.big .msg { font-size: 34px; }
+  #emotes button { min-height: 40px; font-size: 22px; }
+  #chatform input { font-size: 16px; padding: 10px 12px; } /* 16px+ keeps iOS from zooming */
+  #chatform .btn { padding: 10px 14px; }
+}
+
 @media (max-height: 480px) {
+  /* Landscape phones: both panels fit the screen; the room panel scrolls on its own. */
+  .lobby-wrap { flex-wrap: nowrap; gap: 10px; height: calc(100dvh - max(12px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom))); }
+  .lobby-wrap > .panel { overflow-y: auto; overscroll-behavior: contain; }
+  .lobby-panel > * { flex-shrink: 0; }
+  .chat-panel { padding: 10px; gap: 4px; min-height: 0; }
+  #chatlog { min-height: 60px; }
+  #emotes button { min-height: 28px; font-size: 16px; border-radius: 8px; }
+  #chatform input { padding: 6px 10px; }
   .lobby-panel { gap: 5px; padding: 12px; }
   #lobbycode { font-size: 38px; }
   #lobbyplayers li { padding: 4px 10px; }

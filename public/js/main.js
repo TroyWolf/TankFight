@@ -1,4 +1,4 @@
-import { COLORS, MAX_PLAYERS } from '/shared/constants.js';
+import { COLORS, MAX_PLAYERS, CHAT_HISTORY, EMOTES } from '/shared/constants.js';
 import { Renderer, drawTank } from './renderer.js';
 import { Particles } from './particles.js';
 import { Input } from './input.js';
@@ -162,6 +162,7 @@ function wireNet() {
     if (game) exitGame(); // resuming: rebuild the game from the fresh welcome
     session = { myId: m.id, room: m.room, isPublic: m.isPublic };
     lobby = { state: m.state, host: m.host, fillBots: m.fillBots, botLevel: m.botLevel, roster: m.roster };
+    setChat(m.chat || []);
     if (m.token && m.token !== TOKEN) { TOKEN = m.token; storageSet('tf_token', TOKEN); } // adopted seat
     storageSet(SESSION_KEY, JSON.stringify({ room: m.room }));
     rememberSeat(m.room);
@@ -181,6 +182,7 @@ function wireNet() {
     }
   });
   net.on('host', (m) => toast(m.msg, 4000));
+  net.on('chat', (m) => addChat(m.m));
   listenForRound();
 }
 
@@ -300,7 +302,21 @@ function listenForRound() {
   });
 }
 
+// The lobby may be used in portrait (full-screen chat), so release the
+// landscape lock there and put it back when a battle starts. Locking only
+// works in fullscreen (Android); iOS has neither and just shows #rotate.
+function lockLandscape(on) {
+  try {
+    if (on) { if (document.fullscreenElement) screen.orientation?.lock?.('landscape')?.catch?.(() => {}); }
+    else screen.orientation?.unlock?.();
+  } catch { /* not supported */ }
+}
+
 function enterGame(w) {
+  // A focused chat box would swallow WASD (input.js ignores keys in inputs)
+  // and keep the phone keyboard open.
+  document.activeElement?.blur?.();
+  lockLandscape(true);
   $('lobby').classList.add('hidden');
   $('topbar').classList.remove('hidden');
   document.body.classList.add('playing');
@@ -322,9 +338,107 @@ function exitGame() {
 }
 
 function showLobby() {
+  const wasHidden = $('lobby').classList.contains('hidden');
   $('lobby').classList.remove('hidden');
   renderLobby();
+  lockLandscape(false);
+  if (wasHidden) {
+    scrollChatToEnd();
+    // Drop desktop players straight into the chat box. On phones that would
+    // pop the keyboard over the lobby, so they tap it when they want it.
+    if (!matchMedia('(pointer: coarse)').matches) $('chatinput').focus({ preventScroll: true });
+  }
 }
+
+// ---------------------------------------------------------------- lobby chat
+const chatlogEl = $('chatlog');
+
+function chatLine(m) {
+  const li = document.createElement('li');
+  if (m.sys) {
+    li.className = 'sys';
+    li.textContent = m.sys;
+    return li;
+  }
+  if (m.from === session?.myId) li.classList.add('mine');
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  dot.style.background = m.color;
+  const nm = document.createElement('b');
+  nm.textContent = m.name;
+  const tx = document.createElement('span');
+  tx.className = 'msg';
+  if (m.e !== undefined) {
+    li.classList.add('big');
+    tx.textContent = EMOTES[m.e] ?? '';
+  } else {
+    tx.textContent = m.text;
+  }
+  li.append(dot, nm, tx);
+  return li;
+}
+
+function scrollChatToEnd() { chatlogEl.scrollTop = chatlogEl.scrollHeight; }
+
+// Rotating to portrait switches the lobby to full-screen chat (pure CSS);
+// keep the newest messages in view across the switch.
+matchMedia('(orientation: portrait)').addEventListener('change', () => requestAnimationFrame(scrollChatToEnd));
+
+// Track the visible height so the portrait chat input stays above the
+// on-screen keyboard (iOS doesn't shrink 100dvh for it).
+function trackViewport() {
+  const h = window.visualViewport?.height || innerHeight;
+  document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
+  if (document.activeElement === $('chatinput')) scrollChatToEnd();
+}
+window.visualViewport?.addEventListener('resize', trackViewport);
+window.addEventListener('resize', trackViewport);
+trackViewport();
+
+function setChat(list) {
+  chatlogEl.replaceChildren(...list.map(chatLine));
+  scrollChatToEnd();
+}
+
+function addChat(m) {
+  if (!m) return;
+  const atEnd = chatlogEl.scrollHeight - chatlogEl.scrollTop - chatlogEl.clientHeight < 40;
+  chatlogEl.append(chatLine(m));
+  while (chatlogEl.children.length > CHAT_HISTORY) chatlogEl.firstChild.remove();
+  if (atEnd || m.from === session?.myId) scrollChatToEnd();
+  if (m.e !== undefined && !$('lobby').classList.contains('hidden')) floatEmote(EMOTES[m.e], m.color);
+}
+
+function floatEmote(text, color) {
+  const fx = $('emotefx');
+  if (fx.childElementCount > 12) return; // don't pile up during a spam burst
+  const el = document.createElement('span');
+  el.textContent = text;
+  el.style.left = `${15 + Math.random() * 70}%`;
+  el.style.setProperty('--drift', `${Math.round((Math.random() - 0.5) * 60)}px`);
+  if (text === 'GG') el.style.color = color;
+  el.addEventListener('animationend', () => el.remove());
+  fx.append(el);
+}
+
+const emotesEl = $('emotes');
+EMOTES.forEach((e, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = e;
+  b.setAttribute('aria-label', `Send ${e}`);
+  b.onclick = () => net?.send({ t: 'emote', e: i });
+  emotesEl.append(b);
+});
+
+$('chatform').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('chatinput');
+  const text = input.value.trim();
+  if (!text || !net) return;
+  net.send({ t: 'chat', text });
+  input.value = '';
+});
 
 function renderLobby() {
   if (!session || !lobby) return;
@@ -332,6 +446,8 @@ function renderLobby() {
   $('lobbycode').textContent = session.room;
   const humans = lobby.roster.filter((p) => !p[3]);
   $('lobbycount').textContent = `${humans.length} / ${MAX_PLAYERS}`;
+  $('chatcode').textContent = session.room;
+  $('chatcount').textContent = `${humans.length} ${humans.length === 1 ? 'player' : 'players'}`;
   const list = $('lobbyplayers');
   list.replaceChildren(...humans.map((p) => {
     const [id, name, color] = p;
@@ -384,6 +500,8 @@ function leave(intentional = true) {
   if (intentional && session?.room) forgetSeat(session.room);
   session = null;
   lobby = null;
+  chatlogEl.replaceChildren();
+  $('emotefx').replaceChildren();
   storageDel(SESSION_KEY);
   if (net) {
     if (intentional) net.send({ t: 'leave' });
