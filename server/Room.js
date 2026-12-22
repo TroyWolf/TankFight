@@ -221,6 +221,11 @@ export class Room {
 
   startGame(t) {
     if (t.id !== this.hostId || this.state !== 'lobby') return;
+    // Each client builds a fresh Game whose input seq restarts at 1, so forget
+    // the last round's sequence numbers or every new input would be dropped.
+    for (const p of this.players.values()) {
+      if (!p.bot) { p.lastSeq = 0; p.inputs.length = 0; }
+    }
     this.newRound(true);
     this.balanceBots();
     this.lobbyDirty = true;
