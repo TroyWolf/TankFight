@@ -108,11 +108,11 @@ export function drawTank(ctx, x, y, o) {
   // Turret
   ctx.rotate(o.turret - hull + (o.dead ? 0.6 : 0));
   ctx.fillStyle = shade(color, -0.45);
-  ctx.fillRect(4 - recoil, -4, 31, 8);
+  ctx.fillRect(4 - recoil, -4, 44, 8);
   ctx.fillStyle = shade(color, -0.15);
-  ctx.fillRect(4 - recoil, -4, 31, 2.5);
+  ctx.fillRect(4 - recoil, -4, 44, 2.5);
   ctx.fillStyle = shade(color, -0.55);
-  ctx.fillRect(32 - recoil, -5.5, 7, 11);
+  ctx.fillRect(45 - recoil, -5.5, 7, 11);
   ctx.fillStyle = shade(color, -0.35);
   ctx.beginPath(); ctx.arc(0, 0, 14.5, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = shade(color, 0.05);

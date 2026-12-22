@@ -341,7 +341,7 @@ export class Hud {
       drawTank(ctx, 0, 0, { hull: -Math.PI / 2, turret: -Math.PI / 2 + Math.sin(now / 400 + idx) * 0.4, color: e.p.color, tread: 0 });
       ctx.restore();
       ctx.font = `800 ${Math.round(16 * s)}px system-ui, sans-serif`;
-      outlined(ctx, e.p.name, x, baseY - hh - 82 * s, e.id === game.myId ? '#f7d046' : '#fff', 'rgba(0,0,0,0.9)', 4);
+      outlined(ctx, e.p.name, x, baseY - hh - 106 * s, e.id === game.myId ? '#f7d046' : '#fff', 'rgba(0,0,0,0.9)', 4);
       ctx.font = `700 ${Math.round(13 * s)}px system-ui, sans-serif`;
       outlined(ctx, `${e.k} kills · ${e.d} deaths`, x, baseY - hh + 62 * s, '#fff', 'rgba(0,0,0,0.7)', 3);
     });

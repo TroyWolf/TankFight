@@ -1,6 +1,6 @@
 import {
   TICK_RATE, DT, SNAP_EVERY, MAX_PLAYERS, MIN_TANKS, ROUND_TIME, ROUND_END_TIME,
-  RESPAWN_TIME, SPAWN_SHIELD, TANK_RADIUS, TANK_HP, SHELL_SPEED, SHELL_LIFE,
+  RESPAWN_TIME, SPAWN_SHIELD, TANK_RADIUS, BARREL_LENGTH, TANK_HP, SHELL_SPEED, SHELL_LIFE,
   SHELL_DAMAGE, SHELL_RADIUS, FIRE_COOLDOWN, RAPID_COOLDOWN, TRIPLE_SPREAD,
   MISSILE_SPEED, MISSILE_TURN, MISSILE_LIFE, MISSILE_DAMAGE, MISSILE_COOLDOWN,
   MISSILE_SPLASH, CRATE_HP, CRATE_DROP_CHANCE, POWERUP_DURATION, POWERUP_RADIUS,
@@ -441,12 +441,13 @@ export class Room {
     for (const off of angles) {
       const a = t.turret + off;
       const speed = missile ? MISSILE_SPEED : SHELL_SPEED;
+      const len = this.muzzleReach(t, a);
       const b = {
         id: this.nextBulletId++,
         owner: t.id,
         kind: missile ? 1 : 0,
-        x: t.x + Math.cos(a) * (TANK_RADIUS + 12),
-        y: t.y + Math.sin(a) * (TANK_RADIUS + 12),
+        x: t.x + Math.cos(a) * len,
+        y: t.y + Math.sin(a) * len,
         angle: a,
         vx: Math.cos(a) * speed,
         vy: Math.sin(a) * speed,
@@ -455,6 +456,21 @@ export class Room {
       this.bullets.push(b);
       this.events.push(['f', t.id, b.id, Math.round(b.x), Math.round(b.y), r3(a), b.kind]);
     }
+  }
+
+  // How far along the barrel a shell can spawn: the muzzle tip, or the first
+  // point that is inside a wall/crate so a barrel poking into cover can't
+  // spawn shells on the far side of it.
+  muzzleReach(t, a) {
+    const c = Math.cos(a), s = Math.sin(a);
+    for (let d = TANK_RADIUS; d < BARREL_LENGTH; d += 6) {
+      const x = t.x + c * d, y = t.y + s * d;
+      for (const w of this.map.walls) if (pointInRect(x, y, w, SHELL_RADIUS)) return d;
+      for (let i = 0; i < this.map.crates.length; i++) {
+        if (this.crateAlive[i] && pointInRect(x, y, this.map.crates[i], SHELL_RADIUS)) return d;
+      }
+    }
+    return BARREL_LENGTH;
   }
 
   updateBullets() {
