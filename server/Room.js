@@ -5,13 +5,16 @@ import {
   MISSILE_SPEED, MISSILE_TURN, MISSILE_LIFE, MISSILE_DAMAGE, MISSILE_COOLDOWN,
   MISSILE_SPLASH, CRATE_HP, CRATE_DROP_CHANCE, POWERUP_DURATION, POWERUP_RADIUS,
   MAX_FIELD_POWERUPS, POWER, SPEED_MULT, REPAIR_AMOUNT, F_ALIVE, F_SHIELD, F_SPAWN,
-  COLORS, BOT_NAMES,
+  COLORS, BOT_NAMES, CHAT_MAX_LEN, CHAT_HISTORY, EMOTES,
 } from '../shared/constants.js';
 import { generateMap } from '../shared/map.js';
 import { moveTank, solidsFor, angleDiff, pointInRect, resolveCircleRect } from '../shared/physics.js';
 import { Bot, BOT_LEVELS, TRAIL_LEN } from './Bot.js';
 
 const ROUND_SECONDS = Number(process.env.ROUND_SECONDS) || ROUND_TIME;
+// Lobby chat rate limit: at most CHAT_BURST messages per CHAT_WINDOW_MS.
+const CHAT_BURST = 5;
+const CHAT_WINDOW_MS = 5000;
 // How long a dropped player's seat is held for them to reconnect.
 const RECONNECT_MS = Number(process.env.RECONNECT_MS) || 90_000;
 // How long a dropped host keeps host before it passes to a connected player.
@@ -44,6 +47,7 @@ export class Room {
     this.fillBots = true;
     this.botLevel = BOT_LEVELS.includes(botLevel) ? botLevel : 'normal';
     this.lobbyDirty = true;
+    this.chatLog = [];
     this.newRound(false);
     if (!isPublic) this.state = 'lobby';
 
@@ -88,7 +92,7 @@ export class Room {
       kills: 0, deaths: 0, streak: 0,
       cooldown: 0,
       lastHitBy: 0, lastHitAt: 0, trail: [],
-      inputs: [], lastSeq: 0,
+      inputs: [], lastSeq: 0, chatTimes: [],
       input: { mx: 0, my: 0, aim: 0, fire: false },
     };
     this.players.set(t.id, t);
@@ -107,6 +111,7 @@ export class Room {
     if (takesHost) this.hostId = t.id;
     this.lobbyDirty = true;
     this.balanceBots();
+    if (!this.isPublic) this.pushChat({ sys: `${name} joined` });
     this.sendWelcome(t);
     if (takesHost) {
       if (this.hadHost && !this.isPublic) this.send(t, { t: 'host', msg: NEW_HOST_MSG });
@@ -132,6 +137,7 @@ export class Room {
       roster: this.roster(),
       state: this.state,
       standings: this.state === 'end' ? this.standings : null,
+      chat: this.isPublic ? [] : this.chatLog,
     });
   }
 
@@ -203,6 +209,7 @@ export class Room {
     this.bullets = this.bullets.filter((b) => b.owner !== t.id);
     this.rosterDirty = true;
     this.lobbyDirty = true;
+    if (!this.isPublic && !t.bot) this.pushChat({ sys: `${t.name} left` });
     if (this.humanCount === 0) {
       if (this.isPublic) { this.onEmpty(this); return; }
       // Keep an empty private room open a while so the host (or anyone with
@@ -243,6 +250,38 @@ export class Room {
     // Bots only exist once a game starts, but keep any that do in step.
     for (const p of this.players.values()) if (p.bot) p.bot = new Bot(level);
     this.lobbyDirty = true;
+  }
+
+  // ---------------------------------------------------------------- chat
+
+  /** Lobby chat is for private rooms between battles only. */
+  canChat(t) {
+    if (this.isPublic || this.state !== 'lobby' || t.bot) return false;
+    const now = Date.now();
+    t.chatTimes = t.chatTimes.filter((ts) => now - ts < CHAT_WINDOW_MS);
+    if (t.chatTimes.length >= CHAT_BURST) return false;
+    t.chatTimes.push(now);
+    return true;
+  }
+
+  chat(t, text) {
+    // Strip control and bidi-override characters but keep zero-width joiners
+    // so multi-part emoji survive; cut by code point so emoji aren't split.
+    const flat = String(text ?? '').replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    const clean = Array.from(flat).slice(0, CHAT_MAX_LEN).join('').trim();
+    if (!clean || !this.canChat(t)) return;
+    this.pushChat({ from: t.id, name: t.name, color: t.color, text: clean });
+  }
+
+  emote(t, idx) {
+    if (!Number.isInteger(idx) || idx < 0 || idx >= EMOTES.length || !this.canChat(t)) return;
+    this.pushChat({ from: t.id, name: t.name, color: t.color, e: idx });
+  }
+
+  pushChat(entry) {
+    this.chatLog.push(entry);
+    if (this.chatLog.length > CHAT_HISTORY) this.chatLog.splice(0, this.chatLog.length - CHAT_HISTORY);
+    this.broadcast({ t: 'chat', m: entry });
   }
 
   returnToLobby() {

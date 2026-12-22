@@ -150,6 +150,10 @@ wss.on('connection', (ws) => {
       player = room.addHuman(ws, cleanName(msg.name), color, cleanToken(msg.token));
     } else if (msg.t === 'start' && player) {
       room.startGame(player);
+    } else if (msg.t === 'chat' && player) {
+      room.chat(player, msg.text);
+    } else if (msg.t === 'emote' && player) {
+      room.emote(player, msg.e);
     } else if (msg.t === 'bots' && player) {
       room.setFillBots(player, !!msg.on);
     } else if (msg.t === 'botlevel' && player) {
