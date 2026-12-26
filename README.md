@@ -23,6 +23,7 @@
 - **Bots that play like people.** They fill empty slots at Easy, Normal or Hard, react a beat late, retreat when hurt and step aside when humans join.
 - **Power-ups** from breakable crates: Triple Shot, Rapid Fire, Shield, Speed Boost, Repair and Homing Missiles.
 - **A new map every round**, generated in desert, grassland or snow.
+- **Always a battle to join.** Named public rooms are open around the clock, even when you're the first one there.
 - **Private rooms** with a 4-letter code and a shareable invite link. Friends can join mid-round.
 - **Installable** as a fullscreen app (PWA). Survives app switches by reconnecting you to your seat.
 - **No assets to download.** Graphics are drawn with Canvas 2D and every sound is synthesized with WebAudio.
@@ -38,10 +39,11 @@
 | **Drive** | Left thumb. The tank turns toward the stick and can back up. | WASD or arrow keys |
 | **Aim and fire** | Right thumb. Fires automatically while held. | Mouse to aim, click or Space to fire |
 
-- **Quick Play** puts you in a public room. Pick the bot difficulty above the button first; you're only matched into public rooms at that difficulty, and your choice is remembered. A new public room opens once one has 10 players.
-- **Create Room** opens a lobby with a 4-letter code. Tap **INVITE FRIENDS** to share the `/?room=CODE` link. The host (★) chooses whether bots fill the empty slots and how tough they are, then presses **START BATTLE**. If the host leaves, the next player takes over. After each round's podium, everyone returns to the lobby, where you can chat or tap a quick emoji.
+- **Public battles** are listed on the menu, each with its name, how many humans and bots are in it, and the bot difficulty. There's always at least one room each for Easy, Normal and Hard bots, and another opens when every room at a difficulty is full. Tap one to join.
+- **Quick Play** drops you into the busiest public room that has space.
+- **Create Private** opens a lobby with a 4-letter code. Tap **INVITE FRIENDS** to share the `/?room=CODE` link. The host (★) chooses whether bots fill the empty slots and how tough they are, then presses **START BATTLE**. If the host leaves, the next player takes over. After each round's podium, everyone returns to the lobby, where you can chat or tap a quick emoji.
 - **Shoot crates** to break them. They often drop power-ups.
-- **Bots** fill each room up to 6 tanks (in created rooms, only if the host leaves bots on). They prefer fighting each other and don't gang up on one human.
+- **Bots** fill each room up to 6 tanks and make way as humans join (in private rooms, only if the host leaves bots on). They prefer fighting each other and don't gang up on one human.
 
 ## Run it locally
 
@@ -72,6 +74,7 @@ Environment variables:
 ```
 server/index.js    Express static server + WebSocket (/ws), room routing
 server/Room.js     Authoritative 30 Hz simulation, rounds, power-ups, snapshots (15 Hz)
+server/publicRooms.js  The always-open public rooms: names, listing, Quick Play choice
 server/Bot.js      AI: difficulty profiles, delayed perception, targeting, power-up hunting, unsticking
 shared/            Code used by both server and browser (constants, physics, map generator)
 public/js/         Browser client: no build step, plain ES modules + Canvas 2D
@@ -112,7 +115,7 @@ Rooms live in memory, so run a **single instance**. Scaling out later would need
 - A binary snapshot format to support more players per room
 - More weapons (mines, a flamethrower, artillery) and destructible walls
 - Persistent stats or cosmetic unlocks stored in localStorage
-- Spectator mode and a public room browser
+- Spectator mode
 
 ## Contributing
 

@@ -48,21 +48,19 @@
         <h1><span>TANK</span>FIGHT</h1>
         <p class="tag">Multiplayer arena warfare. No signup. Just boom.</p>
         <canvas id="preview" width="240" height="160"></canvas>
+        <div class="public">
+          <h2 id="publichead">Public battles</h2>
+          <ul id="publicrooms" aria-labelledby="publichead"></ul>
+        </div>
       </div>
       <div class="panel">
         <label for="name">Call sign</label>
         <input id="name" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Your name" />
         <label>Paint job</label>
         <div id="colors"></div>
-        <div id="quicklevel" class="seg" role="radiogroup" aria-label="Quick Play bot difficulty">
-          <span class="seg-label">Bots</span>
-          <button type="button" data-level="easy" role="radio">EASY</button>
-          <button type="button" data-level="normal" role="radio">NORMAL</button>
-          <button type="button" data-level="hard" role="radio">HARD</button>
-        </div>
         <button id="quick" class="btn primary">QUICK PLAY</button>
         <div class="row">
-          <button id="create" class="btn">CREATE ROOM</button>
+          <button id="create" class="btn">CREATE PRIVATE</button>
           <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" />
           <button id="join" class="btn">JOIN</button>
         </div>
@@ -127,7 +125,7 @@
 
   <div id="topbar" class="hidden">
     <button id="leave" class="pill" aria-label="Leave">&#x2715;</button>
-    <button id="invite" class="pill">ROOM <b id="roomcode">----</b> &middot; INVITE</button>
+    <button id="invite" class="pill"><span id="roomlabel">ROOM </span><b id="roomcode">----</b> &middot; INVITE</button>
     <button id="mute" class="pill" aria-label="Sound">&#x1F50A;</button>
   </div>
 

@@ -88,7 +88,7 @@ async function enterFullscreen() {
 }
 
 // ---------------------------------------------------------------- join flow
-let session = null; // { myId, room, isPublic }
+let session = null; // { myId, room, name, isPublic }
 let lobby = null;   // { state, host, fillBots, roster }
 
 // Stable per-tab identity so the server can match a reconnecting socket back
@@ -141,6 +141,7 @@ function wireNet() {
     showError(m.msg);
     net.close();
     net = null;
+    refreshRooms(); // the room may have just filled up
   });
   net.on('replaced', () => {
     // This seat was picked up by another tab of this browser.
@@ -160,7 +161,7 @@ function wireNet() {
     hideConnecting();
     $('menu').classList.add('hidden');
     if (game) exitGame(); // resuming: rebuild the game from the fresh welcome
-    session = { myId: m.id, room: m.room, isPublic: m.isPublic };
+    session = { myId: m.id, room: m.room, name: m.name, isPublic: m.isPublic };
     lobby = { state: m.state, host: m.host, fillBots: m.fillBots, botLevel: m.botLevel, roster: m.roster };
     setChat(m.chat || []);
     if (m.token && m.token !== TOKEN) { TOKEN = m.token; storageSet('tf_token', TOKEN); } // adopted seat
@@ -320,7 +321,8 @@ function enterGame(w) {
   $('lobby').classList.add('hidden');
   $('topbar').classList.remove('hidden');
   document.body.classList.add('playing');
-  $('roomcode').textContent = w.room;
+  $('roomlabel').textContent = session.name ? '' : 'ROOM ';
+  $('roomcode').textContent = session.name || w.room;
   game = new Game({ renderer, input, particles, sound, hud });
   game.start(net, w);
   window.tf = game; // handy for debugging in the console
@@ -512,28 +514,67 @@ function leave(intentional = true) {
   $('menu').classList.remove('hidden');
   history.replaceState(null, '', location.pathname);
   requestAnimationFrame(drawPreview);
+  setTimeout(refreshRooms, 250); // once the server has seen us leave
 }
 
-// Quick Play bot difficulty, remembered between visits
-let quickLevel = localStorage.getItem('tf_level');
-if (!['easy', 'normal', 'hard'].includes(quickLevel)) quickLevel = 'normal';
-function showQuickLevel() {
-  for (const b of $('quicklevel').querySelectorAll('button')) {
-    const on = b.dataset.level === quickLevel;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-checked', on ? 'true' : 'false');
+// ---------------------------------------------------------------- public rooms
+const ROOMS_POLL_MS = 4000;
+const roomRows = new Map(); // code -> { li, btn, name, humans, bots, badge }
+
+function roomRow(code) {
+  let row = roomRows.get(code);
+  if (row) return row;
+  const li = document.createElement('li');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.onclick = () => join({ room: code });
+  const part = (cls) => {
+    const el = document.createElement('span');
+    el.className = cls;
+    btn.append(el);
+    return el;
+  };
+  row = { li, btn, name: part('name'), humans: part('count'), bots: part('count'), badge: part('badge') };
+  li.append(btn);
+  roomRows.set(code, row);
+  return row;
+}
+
+function renderRooms(list) {
+  const focused = document.activeElement;
+  const rows = list.map((r) => {
+    const row = roomRow(r.code);
+    row.name.textContent = r.name;
+    row.humans.textContent = `\u{1F464} ${r.humans}/${MAX_PLAYERS}`;
+    row.bots.textContent = `\u{1F916} ${r.bots}`;
+    row.badge.textContent = r.full ? 'FULL' : (r.level || '').toUpperCase();
+    row.badge.className = `badge ${r.full ? 'full' : r.level || 'none'}`;
+    row.btn.disabled = r.full;
+    row.btn.setAttribute('aria-label', `${r.name}: ${r.humans} of ${MAX_PLAYERS} players, ${r.bots} bots${r.level ? `, ${r.level}` : ''}${r.full ? ', full' : ''}`);
+    return row.li;
+  });
+  const codes = new Set(list.map((r) => r.code));
+  for (const code of roomRows.keys()) if (!codes.has(code)) roomRows.delete(code);
+  // Only touch the DOM order when it changed: moving a row drops its focus.
+  const ul = $('publicrooms');
+  if (rows.length !== ul.children.length || rows.some((li, i) => ul.children[i] !== li)) {
+    ul.replaceChildren(...rows);
+    if (focused !== document.activeElement && ul.contains(focused)) focused.focus({ preventScroll: true });
   }
 }
-for (const b of $('quicklevel').querySelectorAll('button')) {
-  b.onclick = () => {
-    quickLevel = b.dataset.level;
-    localStorage.setItem('tf_level', quickLevel);
-    showQuickLevel();
-  };
-}
-showQuickLevel();
 
-$('quick').onclick = () => join({ level: quickLevel });
+async function refreshRooms() {
+  if (document.hidden || $('menu').classList.contains('hidden')) return;
+  try {
+    const res = await fetch('/api/rooms');
+    if (res.ok) renderRooms((await res.json()).rooms);
+  } catch { /* offline: keep the last list */ }
+}
+refreshRooms();
+setInterval(refreshRooms, ROOMS_POLL_MS);
+document.addEventListener('visibilitychange', refreshRooms);
+
+$('quick').onclick = () => join({});
 $('create').onclick = () => join({ create: true });
 $('join').onclick = () => {
   const code = $('code').value.trim().toUpperCase();
@@ -549,11 +590,13 @@ $('mute').onclick = () => {
   $('mute').innerHTML = sound.muted ? '&#x1F507;' : '&#x1F50A;';
 };
 $('mute').innerHTML = sound.muted ? '&#x1F507;' : '&#x1F50A;';
-async function shareInvite(code) {
+async function shareInvite() {
+  if (!session) return;
+  const { room: code, name } = session;
   const url = `${location.origin}/?room=${code}`;
   try {
     if (navigator.share) {
-      await navigator.share({ title: 'TankFight', text: `Join my tank battle! Room ${code}`, url });
+      await navigator.share({ title: 'TankFight', text: `Join my tank battle! ${name || `Room ${code}`}`, url });
       return;
     }
   } catch { /* cancelled */ }
@@ -564,8 +607,8 @@ async function shareInvite(code) {
     toast(url);
   }
 }
-$('invite').onclick = () => shareInvite($('roomcode').textContent);
-$('lobbyinvite').onclick = () => shareInvite(session?.room);
+$('invite').onclick = () => shareInvite();
+$('lobbyinvite').onclick = () => shareInvite();
 $('lobbystart').onclick = () => net?.send({ t: 'start' });
 $('lobbybots').onchange = (e) => net?.send({ t: 'bots', on: e.target.checked });
 $('lobbyleave').onclick = () => leave();

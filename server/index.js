@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Room } from './Room.js';
-import { BOT_LEVELS } from './Bot.js';
+import { PublicRooms } from './publicRooms.js';
 import { COLORS } from '../shared/constants.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,9 +23,10 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>'
 app.get(['/', '/index.html'], (req, res) => {
   const origin = PUBLIC_URL || `${req.protocol}://${req.host}`;
   const room = String(req.query.room || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
-  const title = room ? `Join my TankFight battle! (Room ${room})` : 'TankFight: Multiplayer Tank Battles';
+  const label = publicRooms.get(room)?.name || `room ${room}`;
+  const title = room ? `Join my TankFight battle! (${label[0].toUpperCase()}${label.slice(1)})` : 'TankFight: Multiplayer Tank Battles';
   const desc = room
-    ? `You've been challenged! Tap to roll into room ${room}. Free multiplayer tank battles in your browser. No signup, no download.`
+    ? `You've been challenged! Tap to roll into ${label}. Free multiplayer tank battles in your browser. No signup, no download.`
     : 'Free multiplayer tank battles in your browser. No signup, no download, made for phones. Up to 16 players per arena.';
   const url = origin + '/' + (room ? `?room=${room}` : '');
   const html = indexTemplate
@@ -40,6 +41,8 @@ app.use(express.static(path.join(__dirname, '../public'), { index: false }));
 app.use('/shared', express.static(path.join(__dirname, '../shared')));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
 
+app.get('/api/rooms', (_req, res) => res.set('Cache-Control', 'no-store').json({ rooms: publicRooms.list() }));
+
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
 
@@ -51,31 +54,26 @@ function newCode() {
   for (;;) {
     let c = '';
     for (let i = 0; i < 4; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-    if (!rooms.has(c)) return c;
+    if (!rooms.has(c) && !publicRooms?.has(c)) return c;
   }
 }
 
-function createRoom(isPublic, botLevel = 'normal') {
-  const code = newCode();
-  const room = new Room(code, isPublic, botLevel, (r) => {
+let publicRooms = null; // newCode() runs while this is being built
+publicRooms = new PublicRooms(rooms, newCode);
+
+function openRoom(code, entry) {
+  const room = new Room(code, entry, (r) => {
     r.destroy();
     rooms.delete(r.code);
     console.log(`room ${r.code} closed (${rooms.size} open)`);
   });
   rooms.set(code, room);
-  console.log(`room ${code} opened (${isPublic ? `public, ${botLevel} bots` : 'private'})`);
+  console.log(`room ${code} opened (${entry ? `public "${entry.name}", ${entry.level} bots` : 'private'})`);
   return room;
 }
 
-function quickPlayRoom(botLevel) {
-  // Prefer the busiest public room at this bot difficulty that still has space.
-  let best = null;
-  for (const r of rooms.values()) {
-    if (!r.isPublic || r.botLevel !== botLevel || r.humanCount >= 10) continue;
-    if (!best || r.humanCount > best.humanCount) best = r;
-  }
-  return best || createRoom(true, botLevel);
-}
+/** The running room for a public entry, started if nobody is in it yet. */
+const openPublic = (entry) => rooms.get(entry.code) || openRoom(entry.code, entry);
 
 function cleanName(name) {
   const s = String(name || '').replace(/[^\p{L}\p{N} ._\-!?']/gu, '').trim().slice(0, 14);
@@ -116,7 +114,11 @@ wss.on('connection', (ws) => {
     }
     if (msg.t === 'resume' && !player) {
       // A client coming back after its socket dropped (app switch, reload...).
-      const r = rooms.get(String(msg.room || '').toUpperCase());
+      const code = String(msg.room || '').toUpperCase();
+      let r = rooms.get(code);
+      // A public room that emptied meanwhile: start it again, but only for a
+      // client that is certain to be let in below.
+      if (!r && publicRooms.has(code) && (msg.rejoin || msg.adopt)) r = openPublic(publicRooms.get(code));
       if (!r) { ws.send(JSON.stringify({ t: 'error', code: 'resume', msg: 'That battle has ended' })); return; }
       const token = cleanToken(msg.token);
       const seat = seatFor(r, msg);
@@ -137,15 +139,16 @@ wss.on('connection', (ws) => {
     } else if (msg.t === 'join' && !player) {
       const color = cleanColor(msg.color);
       if (msg.create) {
-        room = createRoom(false);
+        room = openRoom(newCode(), null);
       } else if (msg.room) {
-        room = rooms.get(String(msg.room).toUpperCase());
-        if (!room) { ws.send(JSON.stringify({ t: 'error', msg: `Room ${String(msg.room).toUpperCase().slice(0, 6)} not found` })); return; }
+        const code = String(msg.room).toUpperCase();
+        room = publicRooms.has(code) ? openPublic(publicRooms.get(code)) : rooms.get(code);
+        if (!room) { ws.send(JSON.stringify({ t: 'error', msg: `Room ${code.slice(0, 6)} not found` })); return; }
         const seat = seatFor(room, msg);
         if (seat) { player = room.resume(seat, ws); return; }
         if (room.isFull) { ws.send(JSON.stringify({ t: 'error', msg: 'That room is full' })); room = null; return; }
       } else {
-        room = quickPlayRoom(BOT_LEVELS.includes(msg.level) ? msg.level : 'normal');
+        room = openPublic(publicRooms.pick());
       }
       player = room.addHuman(ws, cleanName(msg.name), color, cleanToken(msg.token));
     } else if (msg.t === 'start' && player) {
