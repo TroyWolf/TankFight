@@ -27,8 +27,11 @@ const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
 export class Room {
-  constructor(code, isPublic, botLevel, onEmpty) {
+  /** `pub` is { name, level } for a public room, or null for a private one. */
+  constructor(code, pub, onEmpty) {
+    const isPublic = !!pub;
     this.code = code;
+    this.name = pub?.name ?? null;
     this.isPublic = isPublic;
     this.onEmpty = onEmpty;
     this.players = new Map();
@@ -45,7 +48,7 @@ export class Room {
     this.hadHost = false;
     this.emptyTimer = null;
     this.fillBots = true;
-    this.botLevel = BOT_LEVELS.includes(botLevel) ? botLevel : 'normal';
+    this.botLevel = pub?.level ?? 'normal';
     this.lobbyDirty = true;
     this.chatLog = [];
     this.newRound(false);
@@ -128,6 +131,7 @@ export class Room {
       id: t.id,
       token: t.token, // may be an adopted seat's token; the client keeps it
       room: this.code,
+      name: this.name, // public rooms only
       isPublic: this.isPublic,
       host: this.hostId,
       fillBots: this.fillBots,

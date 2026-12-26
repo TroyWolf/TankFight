@@ -31,8 +31,8 @@ html, body {
   padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   z-index: 10;
 }
-.menu-inner { display: flex; gap: 28px; align-items: center; justify-content: center; flex-wrap: wrap; max-width: 900px; width: 100%; }
-.brand { text-align: center; flex: 1 1 260px; }
+.menu-inner { display: flex; gap: 28px; align-items: center; justify-content: center; flex-wrap: wrap; max-width: 900px; width: 100%; margin: auto; }
+.brand { text-align: center; flex: 1 1 260px; min-width: 0; } /* long room names must not force a wrap */
 .brand h1 {
   font-family: 'Black Ops One', Impact, 'Arial Black', sans-serif;
   font-weight: 400;
@@ -45,6 +45,24 @@ html, body {
 .brand h1 span { display: block; color: #f4f1e6; text-shadow: 0 4px 0 #3c4a26, 0 8px 18px rgba(0,0,0,.6); }
 .tag { opacity: .75; margin-top: 8px; font-size: 14px; }
 #preview { width: 240px; height: 160px; margin-top: 8px; }
+.public { max-width: 400px; margin: 10px auto 0; text-align: left; }
+.public h2 { font-size: 11px; font-weight: 400; letter-spacing: 2px; text-transform: uppercase; opacity: .7; margin-bottom: 6px; }
+#publicrooms { list-style: none; display: flex; flex-direction: column; gap: 6px; min-height: 138px; max-height: 208px; overflow-y: auto; touch-action: pan-y; }
+#publicrooms li { flex: none; }
+#publicrooms button {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 6px 12px;
+  border: 2px solid rgba(255,255,255,.18); border-radius: 12px; background: rgba(10,14,6,.6);
+  color: inherit; font: 700 14px system-ui, sans-serif; text-align: left; cursor: pointer; touch-action: pan-y;
+}
+#publicrooms button:hover, #publicrooms button:focus-visible { border-color: #f7d046; outline: none; }
+#publicrooms button:disabled { opacity: .5; cursor: default; border-color: rgba(255,255,255,.18); }
+#publicrooms .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: #f7d046; }
+#publicrooms .count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#publicrooms .badge { width: 66px; padding: 3px 0; border-radius: 6px; font-size: 11px; letter-spacing: 1px; text-align: center; color: #14200a; background: #cfd8dc; }
+#publicrooms .badge.easy { background: #8bd17c; }
+#publicrooms .badge.normal { background: #f7d046; }
+#publicrooms .badge.hard { background: #ff8a70; }
+#publicrooms .badge.none { visibility: hidden; }
 
 .panel {
   flex: 1 1 300px; max-width: 380px;
@@ -127,7 +145,11 @@ input:focus { border-color: #f7d046; }
 
 @media (max-height: 480px) {
   .brand h1 { font-size: 46px; }
-  #preview { height: 90px; width: 135px; }
+  .menu-inner { gap: 16px; }
+  .brand { flex-basis: 230px; }
+  #preview { display: none; }
+  #publicrooms { min-height: 126px; max-height: 168px; }
+  #publicrooms button { min-height: 38px; padding: 4px 10px; gap: 8px; }
   .tag { display: none; }
   .panel { padding: 12px; gap: 6px; }
   .btn.primary { font-size: 20px; padding: 10px; }
@@ -135,6 +157,18 @@ input:focus { border-color: #f7d046; }
   #colors { grid-template-columns: repeat(12, 1fr); gap: 5px; }
   .help { display: none; }
 }
+@media (max-height: 480px) and (max-width: 800px) {
+  /* Smaller landscape phones: give the room names as much width as possible */
+  .menu-inner { gap: 12px; }
+  .brand { flex-grow: 100; }
+  .row { gap: 6px; }
+  .row .btn { font-size: 12px; padding: 10px 8px; }
+  #code { width: 74px; flex-basis: 74px; padding: 7px 6px; }
+  #publicrooms button { gap: 6px; padding: 4px 8px; font-size: 13px; }
+  #publicrooms .name { font-size: 13px; }
+  #publicrooms .badge { width: 54px; font-size: 10px; letter-spacing: 0; }
+}
+@media (orientation: portrait) and (max-width: 600px) { #preview { display: none; } }
 @media (pointer: coarse) { .desk { display: none; } }
 
 /* ---------------- Install ---------------- */
